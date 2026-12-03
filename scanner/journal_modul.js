@@ -27,9 +27,9 @@ async function rsiLaden(neu = false) {
       const d = JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text());
       RSI.meta = d.meta;
       RSI.A = d.aktien.map(a => { const tg = [a.d0]; for (const x of a.dd) tg.push(tg[tg.length - 1] + x); return { t: String(a.t), n: String(a.n), g: String(a.g), w: String(a.w || 'EUR'), tage: tg, c: a.c }; });
-      RSI.status = 'ok'; rsiAlleNeu();
+      RSI.status = 'ok'; rsiAlleNeu(); rsiKurseAuto();
     } catch (e) { RSI.status = 'fehler'; RSI.fehler = e.message || String(e); RSI.laeuft = null; }
-    if (S.unlocked && (S.tab === 'rsi' || S.tab === 'home')) render();
+    if (S.unlocked && ['rsi', 'home', 'stocks'].includes(S.tab)) render();
   })();
   return RSI.laeuft;
 }
@@ -118,6 +118,26 @@ function rsiDepot() {
   }).sort((x, y) => (x.sig === 'VERKAUFEN' ? 0 : 1) - (y.sig === 'VERKAUFEN' ? 0 : 1) || x.name.localeCompare(y.name));
 }
 
+/* ---- Kurse automatisch ins Journal (für alle Positionen mit Kurs-Kennung) ---- */
+const rsiRund = x => +x.toFixed(x < 10 ? 3 : 2);
+function rsiKurseAuto() {
+  if (RSI.status !== 'ok' || !S.unlocked) return 0;
+  let n = 0;
+  for (const p of rsiDepot()) {
+    if (!p.a) continue;
+    const ziel = rsiRund(p.a.kurs), alt = (S.data.cur || {})[p.k];
+    if (!alt || Math.abs(alt.p - ziel) > 1e-9) { setCur(p.k, ziel); n++; }
+  }
+  if (n) commit(false);
+  return n;
+}
+function rsiZuordnungGeaendert(input) {
+  const v = input.value.trim().toUpperCase(), a = v ? (rsiAktie(v) || RSI.A.find(x => x.n.toUpperCase() === v)) : null;
+  rsiZuordnen(input.dataset.rname, a ? a.t : v);
+  if (v && !a && RSI.status === 'ok') alert(`Für „${v}“ gibt es noch keine Kurse. Trage die Kennung in die Watchlist ein (Link im Scanner) – ab dem nächsten Kursabruf wird der Kurs dann automatisch übernommen.`);
+  rsiKurseAuto(); commit(false); render();
+}
+
 /* ---- Hinweis auf der Übersicht ---- */
 function rsiHinweisHome() {
   if (RSI.status === 'leer') { rsiLaden(); return ''; }
@@ -140,8 +160,9 @@ function viewRsi() {
   const rg = (id, l, min, max) => `<label>${l} <b id="${id}W">${E[id]}</b><input type="range" id="rsi_${id}" min="${min}" max="${max}" step="1" value="${E[id]}"></label>`;
   return `<h2>Meine offenen Positionen – Überwachung</h2>
   <div class="tw"><table><thead><tr><th>Aktie</th><th>Signal</th><th>RSI</th><th>Perf.</th><th>Kurs</th><th>Bestand</th><th>Ø Einstand</th><th>Wert</th><th>Kurs-Kennung</th></tr></thead><tbody id="rsiPos"></tbody></table></div>
-  <div class="bar" style="margin-top:8px"><button class="btn sm" id="rsiCur">Kurse ins Journal übernehmen</button><span class="note" id="rsiPosInfo"></span></div>
-  <datalist id="rsiListe"></datalist>
+  <div class="bar" style="margin-top:8px"><button class="btn sm" id="rsiWl">Fehlende Aktien in die Watchlist</button><span class="note" id="rsiPosInfo"></span></div>
+  <div id="rsiWlBox" class="card" hidden style="margin-bottom:8px"><div class="note" style="margin-top:0">Diese Zeilen sind in die Zwischenablage kopiert. Auf GitHub ans Ende der Watchlist einfügen und „Commit changes“ klicken – nach ca. 5 Minuten sind die Kurse da und werden automatisch übernommen.</div><textarea id="rsiWlText" rows="4" style="width:100%;font-family:monospace;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:8px" readonly></textarea><div class="bar" style="margin:8px 0 0"><a class="btn p sm" href="${WATCH_URL}" target="_blank" rel="noopener">Watchlist auf GitHub öffnen</a></div></div>
+  <datalist id="rsiListe">${RSI.A.map(a => `<option value="${esc(a.t)}">${esc(a.n)}</option>`).join('')}</datalist>
 
   <h2>Einstellungen</h2>
   <div class="card rsiregler">
@@ -174,8 +195,9 @@ function rsiPositionenZeichnen() {
     <td><input class="inl rsitk" list="rsiListe" data-rname="${esc(p.name)}" value="${esc(p.tk || '')}" placeholder="zuordnen …" style="width:120px;text-align:left"></td></tr>`).join('')
     || '<tr><td colspan="9" class="mut" style="text-align:center">Keine offenen Positionen im Journal</td></tr>';
   const ohne = D.filter(p => !p.a).length;
+  const wl = $('#rsiWl'); if (wl) wl.disabled = !ohne;
   $('#rsiPosInfo').innerHTML = (ohne ? `${ohne} Position${ohne > 1 ? 'en' : ''} ohne Kurs: Kennung eintippen und aus der Liste wählen. Steht die Aktie nicht in der Liste, trage sie in die <a href="${WATCH_URL}" target="_blank" rel="noopener">Watchlist</a> ein. ` : '')
-    + `„Verkaufen“ erscheint, sobald der RSI ${RSI.E.verkauf} erreicht.`;
+    + `Kurse mit Kennung werden automatisch in Übersicht und Depot übernommen (Stand ${dtT(RSI.A[0]?.datum)}). „Verkaufen“ erscheint, sobald der RSI ${RSI.E.verkauf} erreicht.`;
 }
 function rsiKpiZeichnen() {
   const S2 = RSI.A.filter(a => a.anzahl >= RSI.E.minz), Z = S2.flatMap(a => a.zyklen), c = k => S2.filter(a => a.signal === k).length;
@@ -277,8 +299,12 @@ function rsiAllesZeichnen() { rsiPositionenZeichnen(); rsiKpiZeichnen(); rsiTabe
 function rsiBind() {
   const neu = $('#rsiNeu'); if (neu) neu.onclick = e => { e.preventDefault(); rsiLaden(true); render(); };
   if (RSI.status !== 'ok' || !$('#rsiRows')) return;
-  $('#rsiListe').innerHTML = RSI.A.map(a => `<option value="${esc(a.t)}">${esc(a.n)}</option>`).join('');
   if (!RSI.sel) { const k = RSI.A.find(a => a.signal === 'KAUFEN'); RSI.sel = k ? k.t : null; }
+  $('#rsiWl').onclick = async () => {
+    const t = rsiDepot().filter(p => !p.a).map(p => p.tk ? `${p.tk} ${p.name}` : `# ${p.name}   <- Yahoo-Kennung davor eintragen`).join('\n');
+    $('#rsiWlText').value = t; $('#rsiWlBox').hidden = false;
+    try { await navigator.clipboard.writeText(t); } catch { $('#rsiWlText').select(); }
+  };
   rsiAllesZeichnen();
   let warte;
   const neuRechnen = () => { try { localStorage.setItem('rsiEinst', JSON.stringify(RSI.E)); } catch { } clearTimeout(warte); warte = setTimeout(() => { rsiAlleNeu(); rsiAllesZeichnen(); }, 120); };
@@ -295,15 +321,4 @@ function rsiBind() {
   $('#rsiTab thead').onclick = e => { const th = e.target.closest('[data-rk]'); if (!th) return; const k = th.dataset.rk; RSI.sortAuf = RSI.sortK === k ? !RSI.sortAuf : (k === 'n' || k === 'rsi'); RSI.sortK = k; rsiTabelleZeichnen(); };
   $('#rsiRows').onclick = e => { const tr = e.target.closest('[data-rt]'); if (!tr) return; RSI.sel = tr.dataset.rt; RSI.selZ = null; rsiTabelleZeichnen(); rsiDetailZeichnen(); $('#rsiDetail').scrollIntoView({ behavior: 'smooth' }); };
   $('#rsiPos').addEventListener('click', e => { const b = e.target.closest('[data-rzeig]'); if (!b) return; RSI.sel = b.dataset.rzeig; RSI.selZ = null; rsiTabelleZeichnen(); rsiDetailZeichnen(); $('#rsiDetail').scrollIntoView({ behavior: 'smooth' }); });
-  $('#rsiPos').addEventListener('change', e => {
-    const i = e.target.closest('.rsitk'); if (!i) return;
-    const v = i.value.trim().toUpperCase(), a = rsiAktie(v) || RSI.A.find(x => x.n.toUpperCase() === v);
-    if (v && !a) { i.style.borderColor = 'var(--neg)'; return; }
-    rsiZuordnen(i.dataset.rname, a ? a.t : ''); commit(false); rsiPositionenZeichnen(); rsiTabelleZeichnen();
-  });
-  $('#rsiCur').onclick = () => {
-    const D = rsiDepot().filter(p => p.a); if (!D.length) return;
-    allRaw(); D.forEach(p => setCur(p.k, +p.a.kurs.toFixed(2))); commit(false);
-    $('#rsiPosInfo').textContent = `${D.length} Kurse vom ${dtT(D[0].a.datum)} ins Journal übernommen – Übersicht und Depot zeigen jetzt den aktuellen Gewinn.`;
-  };
 }

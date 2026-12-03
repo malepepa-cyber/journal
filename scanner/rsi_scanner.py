@@ -64,7 +64,7 @@ LISTEN: dict[str, dict[str, str]] = {
         "TKA.DE": "Thyssenkrupp", "TLX.DE": "Talanx", "TMV.DE": "TeamViewer", "UTDI.DE": "United Internet",
         "WAF.DE": "Siltronic", "WCH.DE": "Wacker Chemie", "8TRA.DE": "Traton", "AG1.DE": "Auto1",
         "DHER.DE": "Delivery Hero", "HFG.DE": "HelloFresh", "KRN.DE": "Krones", "OHB.DE": "OHB",
-        "RENK.DE": "Renk", "SAX.DE": "Ströer", "STM.DE": "Stabilus", "TUI1.DE": "TUI",
+        "R3NK.DE": "Renk", "SAX.DE": "Ströer", "STM.DE": "Stabilus", "TUI1.DE": "TUI",
         "NDX1.DE": "Nordex", "SMHN.DE": "Süss Microtec", "DUE.DE": "Dürr", "BFSA.DE": "Befesa",
     },
     "EURO STOXX 50 (ohne DE)": {
@@ -203,7 +203,8 @@ def kurse_laden(ticker: list[str], jahre: int) -> dict[str, pd.Series]:
 # --------------------------------------------------------------------------
 # Umrechnung in Euro (Trade Republic handelt in Euro)
 # --------------------------------------------------------------------------
-WAEHRUNG_NACH_ENDUNG = {".L": "GBP", ".SW": "CHF", ".CO": "DKK", ".ST": "SEK", ".OL": "NOK"}
+WAEHRUNG_NACH_ENDUNG = {".L": "GBP", ".SW": "CHF", ".CO": "DKK", ".ST": "SEK", ".OL": "NOK",
+                        ".HK": "HKD", ".AX": "AUD", ".T": "JPY", ".TO": "CAD", ".KS": "KRW", ".SS": "CNY", ".SZ": "CNY"}
 EURO_ENDUNGEN = (".DE", ".F", ".PA", ".AS", ".MI", ".MC", ".BR", ".HE", ".VI", ".LS", ".IR")
 
 

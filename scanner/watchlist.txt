@@ -1,4 +1,14 @@
-# Eigene Aktien fuer den RSI-Scanner - eine Yahoo-Finance-Kennung pro Zeile, optional mit Name
-# Deutsche Aktien enden auf .DE (Xetra). Beispiele:
-# ADS.DE Adidas
-# NVDA Nvidia
+# Eigene Aktien fuer den RSI-Scanner - eine Yahoo-Finance-Kennung pro Zeile, danach der Name.
+# Deutsche Aktien enden auf .DE (Xetra), Hongkong auf .HK, Australien auf .AX.
+# Kurse in fremder Waehrung werden automatisch in Euro umgerechnet.
+# Nach dem Speichern laedt GitHub die Kurse neu (dauert ca. 5 Minuten).
+
+# Offene Positionen aus dem Journal (Stand 03.12.2026)
+1211.HK BYD
+0285.HK BYD Electronic
+R3NK.DE Renk Group
+VOW3.DE Volkswagen
+VUL.AX Vulcan Energy Resources
+1810.HK Xiaomi
+9868.HK Xpeng
+ZAL.DE Zalando
