@@ -2,6 +2,7 @@
 """
 RSI-Scanner fuer Trade-Republic-Aktien
 =======================================
+Idee und Entwicklung: Patrick Sterlzig
 
 Das Programm laedt Tageskurse (Yahoo Finance, kostenlos) fuer mehrere hundert Aktien
 und schreibt sie in den Bericht rsi_bericht.html. Die RSI-Auswertung selbst laeuft im
@@ -24,6 +25,7 @@ import argparse
 import gzip
 import io
 import json
+import os
 import re
 import sys
 import time
@@ -181,23 +183,32 @@ def isin_aufloesen(isin: str) -> tuple[str, str] | None:
     return beste["symbol"], name
 
 
+FEHLEND: list[str] = []
+
+
 def watchlist_lesen(pfad: Path, isins: dict[str, str] | None = None) -> dict[str, str]:
-    if not pfad.exists():
-        pfad.write_text(
-            "# Eigene Aktien - eine Yahoo-Finance-Kennung pro Zeile, optional mit Name\n"
-            "# Deutsche Aktien enden auf .DE (Xetra), z. B.:\n"
-            "# ADS.DE Adidas\n# NVDA Nvidia\n", encoding="utf-8")
-        return {}
+    """Liest scanner/watchlist.txt und zusaetzlich die Watchlist aus der App
+    (GitHub-Repository-Variable WATCHLIST, kommt als Umgebungsvariable WATCHLIST_EXTRA)."""
+    text = pfad.read_text(encoding="utf-8") if pfad.exists() else ""
+    extra = os.environ.get("WATCHLIST_EXTRA", "")
+    if extra.strip():
+        print(f"  Watchlist aus der App: {len([z for z in extra.splitlines() if z.strip()])} Eintraege")
+        text += "\n" + extra
     werte = {}
-    for zeile in pfad.read_text(encoding="utf-8").splitlines():
+    gesehen = set()
+    for zeile in text.splitlines():
         zeile = zeile.strip()
         if zeile and not zeile.startswith("#"):
             teile = zeile.split(maxsplit=1)
             kennung, name = teile[0].upper(), (teile[1].strip() if len(teile) > 1 else "")
+            if kennung in gesehen:
+                continue
+            gesehen.add(kennung)
             if ISIN_MUSTER.match(kennung):
                 ergebnis = isin_aufloesen(kennung)
                 time.sleep(0.3)
                 if not ergebnis:
+                    FEHLEND.append(kennung)
                     continue
                 if isins is not None:
                     isins[ergebnis[0]] = kennung
@@ -258,6 +269,19 @@ def waehrung(ticker: str) -> str:
     return WAEHRUNG_NACH_ENDUNG.get(endung, "EUR")
 
 
+FX: dict[str, pd.Series] = {}
+
+
+def euro_wert(t: str, werte, tage_idx) -> object:
+    """Teilt Kurse durch den Wechselkurs des jeweiligen Tages (tage_idx: normalisierte Tage)."""
+    x = waehrung(t)
+    if x == "EUR" or x not in FX:
+        return werte
+    einzeln = pd.DatetimeIndex(tage_idx).unique()
+    rate = FX[x].reindex(FX[x].index.union(einzeln)).ffill().bfill().reindex(einzeln).reindex(tage_idx).to_numpy()
+    return werte / (100.0 if t.upper().endswith(".L") else 1.0) / rate
+
+
 def in_euro(kurse: dict[str, pd.Series]) -> dict[str, str]:
     """Rechnet alle Kurse in Euro um. Gibt die Originalwaehrung je Aktie zurueck."""
     import yfinance as yf
@@ -274,6 +298,7 @@ def in_euro(kurse: dict[str, pd.Series]) -> dict[str, str]:
             s = s.dropna()
             s.index = pd.to_datetime(s.index).tz_localize(None).normalize()
             fx[x] = s[~s.index.duplicated(keep="last")]
+            FX[x] = fx[x]
         except (KeyError, TypeError):
             print(f"  Warnung: Wechselkurs EUR/{x} fehlt - {x}-Werte bleiben unumgerechnet")
     umgerechnet = 0
@@ -291,6 +316,64 @@ def in_euro(kurse: dict[str, pd.Series]) -> dict[str, str]:
         umgerechnet += 1
     print(f"  In Euro umgerechnet: {umgerechnet} Aktien ({', '.join(sorted(fx))})")
     return w
+
+
+# --------------------------------------------------------------------------
+# Stundenkurse -> 2- und 4-Stunden-Kerzen (je Handelstag ab Boersenoeffnung gebuendelt)
+# --------------------------------------------------------------------------
+ZEITZONE_NACH_ENDUNG = {".HK": "Asia/Hong_Kong", ".AX": "Australia/Sydney", ".T": "Asia/Tokyo",
+                        ".L": "Europe/London", ".TO": "America/Toronto", ".KS": "Asia/Seoul",
+                        ".SS": "Asia/Shanghai", ".SZ": "Asia/Shanghai"}
+
+
+def zeitzone(t: str) -> str:
+    if "." not in t:
+        return "America/New_York"
+    return ZEITZONE_NACH_ENDUNG.get(t[t.rfind("."):].upper(), "Europe/Berlin")
+
+
+def kerzen(t: str, c: pd.Series, n: int) -> dict | None:
+    idx = pd.DatetimeIndex(c.index)
+    idx = idx.tz_localize("UTC") if idx.tz is None else idx
+    lokal = idx.tz_convert(zeitzone(t))
+    df = pd.DataFrame({"c": c.to_numpy(), "u": idx.tz_convert("UTC").tz_localize(None), "tag": lokal.normalize().tz_localize(None)})
+    df["b"] = df.groupby("tag").cumcount() // n
+    g = df.groupby(["tag", "b"], sort=True).agg(c=("c", "last"), u=("u", "first")).reset_index()
+    if len(g) < 60:
+        return None
+    werte = euro_wert(t, g["c"].to_numpy(dtype=float), pd.DatetimeIndex(g["tag"]))
+    minuten = ((g["u"] - pd.Timestamp("1970-01-01")) // pd.Timedelta(minutes=1)).astype("int64").tolist()
+    return {"m0": minuten[0], "dm": [b - a for a, b in zip(minuten, minuten[1:])],
+            "c": [float(f"{x:.5g}") for x in werte]}
+
+
+def stunden_laden(ticker: list[str]) -> list[dict]:
+    import yfinance as yf
+    aus = []
+    paket = 60
+    for start in range(0, len(ticker), paket):
+        teil = ticker[start:start + paket]
+        print(f"  Lade Stundenkurse {start + 1}-{start + len(teil)} von {len(ticker)} ...", flush=True)
+        try:
+            roh = yf.download(teil, period="1y", interval="60m", group_by="ticker",
+                              auto_adjust=True, progress=False, threads=True, prepost=False)
+        except Exception:  # noqa: BLE001
+            time.sleep(5)
+            continue
+        for t in teil:
+            try:
+                df = roh[t] if isinstance(roh.columns, pd.MultiIndex) else roh
+                c = df["Close"].dropna()
+                if len(c) < 200:
+                    continue
+                h2, h4 = kerzen(t, c, 2), kerzen(t, c, 4)
+                if h2 and h4:
+                    aus.append({"t": t, "h2": h2, "h4": h4})
+            except (KeyError, ValueError, TypeError):
+                pass
+        time.sleep(1)
+    print(f"  {len(aus)} Aktien mit Stundenkursen")
+    return aus
 
 
 # --------------------------------------------------------------------------
@@ -313,7 +396,11 @@ def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int, wae: d
             "d0": tage[0], "dd": [b - a for a, b in zip(tage, tage[1:])],
             "c": [float(f"{x:.5g}") for x in c.tolist()],
         })
-    meta = {"erstellt": datetime.now(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y %H:%M"), "jahre": jahre}
+    meta = {"erstellt": datetime.now(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y %H:%M"), "jahre": jahre,
+            "isin": {i: t for t, i in (isins or {}).items() if t in kurse},
+            "fehlend": FEHLEND + [i for t, i in (isins or {}).items() if t not in kurse]
+            + [t for t, (n, g) in universum.items() if g == "Watchlist" and t not in kurse and t not in (isins or {})],
+            "hinweis": "Idee und Entwicklung: Patrick Sterlzig"}
     return {"meta": meta, "aktien": aktien}
 
 
@@ -339,6 +426,7 @@ def main() -> None:
     p.add_argument("--ausgabe", default="rsi_bericht.html", help="Dateiname des Berichts")
     p.add_argument("--nicht-oeffnen", action="store_true", help="Bericht nicht automatisch oeffnen")
     p.add_argument("--json", help="Statt des Berichts eine Kursdatei schreiben (z. B. kurse.json.gz)")
+    p.add_argument("--json-stunden", help="Zusaetzlich 2h-/4h-Kerzen in diese Datei schreiben (z. B. kurse_h.json.gz)")
     a = p.parse_args()
 
     ordner = Path(__file__).resolve().parent
@@ -375,6 +463,12 @@ def main() -> None:
             sys.exit("Zu wenige Kurse geladen - Datei wird nicht ueberschrieben.")
         json_schreiben(daten_bauen(kurse, universum, a.jahre, wae, isins), Path(a.json))
         print(f"Kursdatei gespeichert: {a.json}")
+        if a.json_stunden:
+            h = stunden_laden(list(kurse))
+            if h:
+                json_schreiben({"meta": {"erstellt": datetime.now(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y %H:%M")},
+                                "aktien": h}, Path(a.json_stunden))
+                print(f"Stundendatei gespeichert: {a.json_stunden}")
         return
 
     ausgabe = ordner / a.ausgabe

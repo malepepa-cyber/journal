@@ -1,7 +1,8 @@
 name: Kurse für den RSI-Scanner laden
+# Idee und Entwicklung: Patrick Sterlzig
 
 # Lädt jeden Werktag nach US-Börsenschluss die Tageskurse (Yahoo Finance) und legt sie
-# als daten/kurse.json.gz in den Branch "daten". Das Aktien-Journal liest sie von dort.
+# als kurse.json.gz (Tag) und kurse_h.json.gz (2h/4h) in den Branch "daten". Das Aktien-Journal liest sie von dort.
 on:
   schedule:
     - cron: "35 22 * * 1-5"   # 23:35 Uhr (Winterzeit) / 00:35 Uhr (Sommerzeit) deutscher Zeit
@@ -33,8 +34,10 @@ jobs:
       - name: Pakete installieren
         run: pip install --quiet yfinance pandas numpy lxml requests
 
-      - name: Kurse laden
-        run: python scanner/rsi_scanner.py --json "$RUNNER_TEMP/daten/kurse.json.gz" --nicht-oeffnen
+      - name: Kurse laden (Tag, dazu 2h- und 4h-Kerzen)
+        env:
+          WATCHLIST_EXTRA: ${{ vars.WATCHLIST }}   # Watchlist aus der App (Repository-Variable)
+        run: python scanner/rsi_scanner.py --json "$RUNNER_TEMP/daten/kurse.json.gz" --json-stunden "$RUNNER_TEMP/daten/kurse_h.json.gz" --nicht-oeffnen
 
       - name: In Branch "daten" veröffentlichen (ohne Verlauf, damit das Repository klein bleibt)
         env:
@@ -45,6 +48,6 @@ jobs:
           git checkout -q -b daten
           git config user.name "kurs-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add kurse.json.gz
+          git add kurse.json.gz kurse_h.json.gz
           git commit -q -m "Kurse vom $(date -u +%Y-%m-%d)"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" daten
