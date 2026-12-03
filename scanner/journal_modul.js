@@ -26,7 +26,7 @@ async function rsiLaden(neu = false) {
       if (!('DecompressionStream' in window)) throw new Error('Dieser Browser ist zu alt, um die Kursdatei zu lesen. Bitte Chrome, Edge, Firefox oder Safari aktualisieren.');
       const d = JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text());
       RSI.meta = d.meta;
-      RSI.A = d.aktien.map(a => { const tg = [a.d0]; for (const x of a.dd) tg.push(tg[tg.length - 1] + x); return { t: String(a.t), n: String(a.n), g: String(a.g), w: String(a.w || 'EUR'), tage: tg, c: a.c }; });
+      RSI.A = d.aktien.map(a => { const tg = [a.d0]; for (const x of a.dd) tg.push(tg[tg.length - 1] + x); return { t: String(a.t), n: String(a.n), g: String(a.g), w: String(a.w || 'EUR'), i: a.i ? String(a.i) : '', tage: tg, c: a.c }; });
       RSI.status = 'ok'; rsiAlleNeu(); rsiKurseAuto();
     } catch (e) { RSI.status = 'fehler'; RSI.fehler = e.message || String(e); RSI.laeuft = null; }
     if (S.unlocked && ['rsi', 'home', 'stocks'].includes(S.tab)) render();
@@ -84,9 +84,14 @@ function rsiAlleNeu() { RSI.A.forEach(rsiAuswerten); }
 
 /* ---- Zuordnung Journal-Aktie -> Kurs-Kennung ---- */
 const rsiNorm = s => normName(String(s || '').replace(/\b(ag|se|inc|corp|corporation|co|ltd|plc|nv|n\.v|sa|s\.a|spa|kgaa|holding|holdings|group|class [a-c]|namens-?aktien|inhaber-?aktien|vz|st|o\.n|adr|reg|registered shares?|shares?)\b\.?/gi, ' '));
-function rsiTicker(name) {
+const istIsin = s => /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(String(s || ''));
+const rsiPerIsin = isin => (isin && RSI.A.find(a => a.i === isin)) || null;
+/* Liefert die Yahoo-Kennung – oder die ISIN, solange es für sie noch keine Kurse gibt */
+function rsiTicker(name, isin) {
   const map = S.data.settings.rsiMap || {}, k = normName(name);
-  if (k in map) return map[k] || null;
+  if (map[k]) { const v = map[k]; if (istIsin(v)) { const a = rsiPerIsin(v); return a ? a.t : v; } return v; }
+  if (k in map) return null;
+  if (isin) { const a = rsiPerIsin(isin); if (a) return a.t; }
   const n = rsiNorm(name); if (n.length < 3) return null;
   let best = null;
   for (const a of RSI.A) {
@@ -94,7 +99,7 @@ function rsiTicker(name) {
     if (m === n) return a.t;
     if (!best && Math.min(m.length, n.length) >= 4 && (m.startsWith(n) || n.startsWith(m))) best = a.t;
   }
-  return best;
+  return best || (isin && istIsin(isin) ? isin : null);
 }
 function rsiZuordnen(name, ticker) {
   const st = S.data.settings || {};
@@ -107,11 +112,11 @@ function rsiDepot() {
   for (const t of alle) {
     if (t.closed) continue;
     const k = R ? R(t) : t.name;
-    if (!g.has(k)) g.set(k, { k, name: t.name, qty: 0, inv: 0, ein: t.inDate });
-    const o = g.get(k); o.qty += +t.qty || 0; o.inv += t.inv || 0; if (t.inDate && t.inDate < o.ein) o.ein = t.inDate;
+    if (!g.has(k)) g.set(k, { k, name: t.name, isin: '', qty: 0, inv: 0, ein: t.inDate });
+    const o = g.get(k); if (t.isin) o.isin = String(t.isin).toUpperCase(); o.qty += +t.qty || 0; o.inv += t.inv || 0; if (t.inDate && t.inDate < o.ein) o.ein = t.inDate;
   }
   return [...g.values()].filter(o => o.qty > 1e-9).map(o => {
-    const tk = RSI.status === 'ok' ? rsiTicker(o.name) : null, a = tk ? rsiAktie(tk) : null;
+    const tk = RSI.status === 'ok' ? rsiTicker(o.name, o.isin) : null, a = tk ? rsiAktie(tk) : null;
     const avgK = o.inv / o.qty, perf = a ? (a.kurs / avgK - 1) * 100 : null;
     const sig = !a ? '' : a.rsi >= RSI.E.verkauf ? 'VERKAUFEN' : a.rsi <= RSI.E.kauf ? 'TIEF' : 'HALTEN';
     return { ...o, tk, a, avgK, perf, sig, wert: a ? a.kurs * o.qty : null };
@@ -132,9 +137,10 @@ function rsiKurseAuto() {
   return n;
 }
 function rsiZuordnungGeaendert(input) {
-  const v = input.value.trim().toUpperCase(), a = v ? (rsiAktie(v) || RSI.A.find(x => x.n.toUpperCase() === v)) : null;
-  rsiZuordnen(input.dataset.rname, a ? a.t : v);
-  if (v && !a && RSI.status === 'ok') alert(`Für „${v}“ gibt es noch keine Kurse. Trage die Kennung in die Watchlist ein (Link im Scanner) – ab dem nächsten Kursabruf wird der Kurs dann automatisch übernommen.`);
+  const v = input.value.trim().toUpperCase().replace(/\s/g, '');
+  const a = !v ? null : istIsin(v) ? rsiPerIsin(v) : (rsiAktie(v) || RSI.A.find(x => x.n.toUpperCase() === v));
+  rsiZuordnen(input.dataset.rname, istIsin(v) ? v : a ? a.t : v);
+  if (v && !a && RSI.status === 'ok') alert(`Für „${v}“ gibt es noch keine Kurse. Übernimm sie im Reiter „Scanner“ mit „Fehlende Aktien in die Watchlist“ – ab dem nächsten Kursabruf wird der Kurs dann automatisch übernommen.`);
   rsiKurseAuto(); commit(false); render();
 }
 
@@ -159,7 +165,7 @@ function viewRsi() {
   if (RSI.status !== 'ok') return `<h2>RSI-Scanner</h2>${kopf}`;
   const rg = (id, l, min, max) => `<label>${l} <b id="${id}W">${E[id]}</b><input type="range" id="rsi_${id}" min="${min}" max="${max}" step="1" value="${E[id]}"></label>`;
   return `<h2>Meine offenen Positionen – Überwachung</h2>
-  <div class="tw"><table><thead><tr><th>Aktie</th><th>Signal</th><th>RSI</th><th>Perf.</th><th>Kurs</th><th>Bestand</th><th>Ø Einstand</th><th>Wert</th><th>Kurs-Kennung</th></tr></thead><tbody id="rsiPos"></tbody></table></div>
+  <div class="tw"><table><thead><tr><th>Aktie</th><th>Signal</th><th>RSI</th><th>Perf.</th><th>Kurs</th><th>Bestand</th><th>Ø Einstand</th><th>Wert</th><th>ISIN / Kennung</th></tr></thead><tbody id="rsiPos"></tbody></table></div>
   <div class="bar" style="margin-top:8px"><button class="btn sm" id="rsiWl">Fehlende Aktien in die Watchlist</button><span class="note" id="rsiPosInfo"></span></div>
   <div id="rsiWlBox" class="card" hidden style="margin-bottom:8px"><div class="note" style="margin-top:0">Diese Zeilen sind in die Zwischenablage kopiert. Auf GitHub ans Ende der Watchlist einfügen und „Commit changes“ klicken – nach ca. 5 Minuten sind die Kurse da und werden automatisch übernommen.</div><textarea id="rsiWlText" rows="4" style="width:100%;font-family:monospace;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:8px" readonly></textarea><div class="bar" style="margin:8px 0 0"><a class="btn p sm" href="${WATCH_URL}" target="_blank" rel="noopener">Watchlist auf GitHub öffnen</a></div></div>
   <datalist id="rsiListe">${RSI.A.map(a => `<option value="${esc(a.t)}">${esc(a.n)}</option>`).join('')}</datalist>
@@ -187,16 +193,16 @@ function viewRsi() {
 function rsiPositionenZeichnen() {
   const el = $('#rsiPos'); if (!el) return;
   const D = rsiDepot();
-  el.innerHTML = D.map(p => `<tr><td><b>${esc(p.name)}</b></td>
+  el.innerHTML = D.map(p => `<tr${p.a ? ` class="click" data-rzeig="${esc(p.tk)}"` : ''}><td><b>${esc(p.name)}</b></td>
     <td>${p.sig === 'VERKAUFEN' ? '<span class="tag bad">Verkaufen</span>' : p.sig === 'TIEF' ? '<span class="tag mid">RSI tief</span>' : p.sig === 'HALTEN' ? '<span class="tag good">Halten</span>' : '<span class="mut">Kennung fehlt</span>'}
     ${p.a ? ` <button class="btn sm" data-rzeig="${esc(p.tk)}">Chart</button>` : ''}</td>
     <td>${p.a ? n2(p.a.rsi, 1) : '–'}</td><td>${pz(p.perf)}</td><td>${p.a ? price(p.a.kurs) : '–'}</td>
     <td>${qf(p.qty)}</td><td>${price(p.avgK)}</td><td>${p.wert != null ? eur(p.wert) : '–'}</td>
-    <td><input class="inl rsitk" list="rsiListe" data-rname="${esc(p.name)}" value="${esc(p.tk || '')}" placeholder="zuordnen …" style="width:120px;text-align:left"></td></tr>`).join('')
+    <td><input class="inl rsitk" list="rsiListe" data-rname="${esc(p.name)}" value="${esc(p.tk || '')}" placeholder="ISIN oder Kennung" style="width:130px;text-align:left"></td></tr>`).join('')
     || '<tr><td colspan="9" class="mut" style="text-align:center">Keine offenen Positionen im Journal</td></tr>';
   const ohne = D.filter(p => !p.a).length;
   const wl = $('#rsiWl'); if (wl) wl.disabled = !ohne;
-  $('#rsiPosInfo').innerHTML = (ohne ? `${ohne} Position${ohne > 1 ? 'en' : ''} ohne Kurs: Kennung eintippen und aus der Liste wählen. Steht die Aktie nicht in der Liste, trage sie in die <a href="${WATCH_URL}" target="_blank" rel="noopener">Watchlist</a> ein. ` : '')
+  $('#rsiPosInfo').innerHTML = (ohne ? `${ohne} Position${ohne > 1 ? 'en' : ''} ohne Kurs: ISIN aus Trade Republic (oder Yahoo-Kennung) eintragen und mit „Fehlende Aktien in die Watchlist“ übernehmen. ` : '')
     + `Kurse mit Kennung werden automatisch in Übersicht und Depot übernommen (Stand ${dtT(RSI.A[0]?.datum)}). „Verkaufen“ erscheint, sobald der RSI ${RSI.E.verkauf} erreicht.`;
 }
 function rsiKpiZeichnen() {
@@ -294,6 +300,12 @@ function rsiChart() {
   const mx = X(z.ki - s0), bw = info.offsetWidth; let left = mx + 14; if (left + bw > W) left = Math.max(0, mx - bw - 14);
   info.style.left = left + 'px';
 }
+function rsiOeffnen(name, isin) {
+  if (RSI.status !== 'ok') { alert(RSI.status === 'fehler' ? RSI.fehler : 'Die Kurse werden noch geladen – bitte gleich noch einmal tippen.'); if (RSI.status === 'leer') rsiLaden(); return; }
+  const tk = rsiTicker(name, isin), a = tk ? rsiAktie(tk) : null;
+  if (!a) { alert(`Für „${name}“ gibt es noch keine Kurse im Scanner. Trage im Reiter „Aktien“ (Depot) die ISIN aus Trade Republic ein und übernimm sie im Reiter „Scanner“ mit „Fehlende Aktien in die Watchlist“.`); return; }
+  S.tab = 'rsi'; RSI.sel = a.t; RSI.selZ = null; RSI.springen = true; render();
+}
 function rsiAllesZeichnen() { rsiPositionenZeichnen(); rsiKpiZeichnen(); rsiTabelleZeichnen(); rsiDetailZeichnen(); }
 
 function rsiBind() {
@@ -301,11 +313,12 @@ function rsiBind() {
   if (RSI.status !== 'ok' || !$('#rsiRows')) return;
   if (!RSI.sel) { const k = RSI.A.find(a => a.signal === 'KAUFEN'); RSI.sel = k ? k.t : null; }
   $('#rsiWl').onclick = async () => {
-    const t = rsiDepot().filter(p => !p.a).map(p => p.tk ? `${p.tk} ${p.name}` : `# ${p.name}   <- Yahoo-Kennung davor eintragen`).join('\n');
+    const t = rsiDepot().filter(p => !p.a).map(p => { const id = (istIsin(p.tk) && p.tk) || p.isin || p.tk; return id ? `${id} ${p.name}` : `# ${p.name}   <- ISIN oder Yahoo-Kennung davor eintragen`; }).join('\n');
     $('#rsiWlText').value = t; $('#rsiWlBox').hidden = false;
     try { await navigator.clipboard.writeText(t); } catch { $('#rsiWlText').select(); }
   };
   rsiAllesZeichnen();
+  if (RSI.springen) { RSI.springen = false; setTimeout(() => $('#rsiDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }
   let warte;
   const neuRechnen = () => { try { localStorage.setItem('rsiEinst', JSON.stringify(RSI.E)); } catch { } clearTimeout(warte); warte = setTimeout(() => { rsiAlleNeu(); rsiAllesZeichnen(); }, 120); };
   ['kauf', 'verkauf', 'periode'].forEach(k => $('#rsi_' + k).addEventListener('input', e => { RSI.E[k] = +e.target.value; $('#' + k + 'W').textContent = e.target.value; neuRechnen(); }));
@@ -320,5 +333,5 @@ function rsiBind() {
   $('#rsiGrp').onchange = e => { RSI.grp = e.target.value; rsiTabelleZeichnen(); };
   $('#rsiTab thead').onclick = e => { const th = e.target.closest('[data-rk]'); if (!th) return; const k = th.dataset.rk; RSI.sortAuf = RSI.sortK === k ? !RSI.sortAuf : (k === 'n' || k === 'rsi'); RSI.sortK = k; rsiTabelleZeichnen(); };
   $('#rsiRows').onclick = e => { const tr = e.target.closest('[data-rt]'); if (!tr) return; RSI.sel = tr.dataset.rt; RSI.selZ = null; rsiTabelleZeichnen(); rsiDetailZeichnen(); $('#rsiDetail').scrollIntoView({ behavior: 'smooth' }); };
-  $('#rsiPos').addEventListener('click', e => { const b = e.target.closest('[data-rzeig]'); if (!b) return; RSI.sel = b.dataset.rzeig; RSI.selZ = null; rsiTabelleZeichnen(); rsiDetailZeichnen(); $('#rsiDetail').scrollIntoView({ behavior: 'smooth' }); });
+  $('#rsiPos').addEventListener('click', e => { if (e.target.closest('input')) return; const b = e.target.closest('[data-rzeig]'); if (!b) return; RSI.sel = b.dataset.rzeig; RSI.selZ = null; rsiTabelleZeichnen(); rsiDetailZeichnen(); $('#rsiDetail').scrollIntoView({ behavior: 'smooth' }); });
 }

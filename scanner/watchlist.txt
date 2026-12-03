@@ -1,4 +1,5 @@
-# Eigene Aktien fuer den RSI-Scanner - eine Yahoo-Finance-Kennung pro Zeile, danach der Name.
+# Eigene Aktien fuer den RSI-Scanner - pro Zeile eine ISIN (z. B. aus Trade Republic) oder eine
+# Yahoo-Finance-Kennung, danach optional der Name. Beispiel: DE000ZAL1111 Zalando
 # Deutsche Aktien enden auf .DE (Xetra), Hongkong auf .HK, Australien auf .AX.
 # Kurse in fremder Waehrung werden automatisch in Euro umgerechnet.
 # Nach dem Speichern laedt GitHub die Kurse neu (dauert ca. 5 Minuten).
@@ -11,4 +12,4 @@ VOW3.DE Volkswagen
 VUL.AX Vulcan Energy Resources
 1810.HK Xiaomi
 XPEV Xpeng (US-Aktie)
-ZAL.DE Zalando
+DE000ZAL1111 Zalando

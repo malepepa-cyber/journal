@@ -24,6 +24,7 @@ import argparse
 import gzip
 import io
 import json
+import re
 import sys
 import time
 import webbrowser
@@ -149,7 +150,38 @@ def wiki_listen_laden(ordner: Path) -> dict[str, dict[str, str]]:
     return ergebnis
 
 
-def watchlist_lesen(pfad: Path) -> dict[str, str]:
+ISIN_MUSTER = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+OTC_BOERSEN = {"PNK", "OQB", "OQX", "OEM", "OGM"}
+
+
+def isin_aufloesen(isin: str) -> tuple[str, str] | None:
+    """Sucht zu einer ISIN die passende Yahoo-Kennung (Heimatboerse, bei DE-ISIN Xetra)."""
+    import yfinance as yf
+    try:
+        treffer = yf.Search(isin, max_results=10, news_count=0).quotes
+    except Exception as fehler:  # noqa: BLE001
+        print(f"  ISIN {isin}: Suche fehlgeschlagen ({fehler.__class__.__name__})")
+        return None
+    kand = [q for q in treffer if q.get("symbol") and q.get("quoteType", "EQUITY") == "EQUITY"]
+    if not kand:
+        print(f"  ISIN {isin}: keine Aktie gefunden")
+        return None
+
+    def rang(q):
+        sym, boerse = q["symbol"], q.get("exchange", "")
+        if boerse in OTC_BOERSEN:
+            return 5
+        if isin.startswith("DE"):
+            return 0 if sym.endswith(".DE") else 1 if sym.endswith(".F") else 2
+        return 0 if not sym.endswith((".DE", ".F", ".SG", ".MU", ".BE", ".DU", ".HM", ".VI")) else 3
+
+    beste = sorted(enumerate(kand), key=lambda x: (rang(x[1]), x[0]))[0][1]
+    name = beste.get("longname") or beste.get("shortname") or beste["symbol"]
+    print(f"  ISIN {isin} -> {beste['symbol']} ({name})")
+    return beste["symbol"], name
+
+
+def watchlist_lesen(pfad: Path, isins: dict[str, str] | None = None) -> dict[str, str]:
     if not pfad.exists():
         pfad.write_text(
             "# Eigene Aktien - eine Yahoo-Finance-Kennung pro Zeile, optional mit Name\n"
@@ -161,7 +193,16 @@ def watchlist_lesen(pfad: Path) -> dict[str, str]:
         zeile = zeile.strip()
         if zeile and not zeile.startswith("#"):
             teile = zeile.split(maxsplit=1)
-            werte[teile[0].upper()] = teile[1] if len(teile) > 1 else teile[0].upper()
+            kennung, name = teile[0].upper(), (teile[1].strip() if len(teile) > 1 else "")
+            if ISIN_MUSTER.match(kennung):
+                ergebnis = isin_aufloesen(kennung)
+                time.sleep(0.3)
+                if not ergebnis:
+                    continue
+                if isins is not None:
+                    isins[ergebnis[0]] = kennung
+                kennung, name = ergebnis[0], name or ergebnis[1]
+            werte[kennung] = name or kennung
     return werte
 
 
@@ -255,7 +296,8 @@ def in_euro(kurse: dict[str, pd.Series]) -> dict[str, str]:
 # --------------------------------------------------------------------------
 # Bericht schreiben (Kurse kompakt eingebettet, Auswertung im Browser)
 # --------------------------------------------------------------------------
-def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int, wae: dict | None = None) -> dict:
+def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int, wae: dict | None = None,
+                isins: dict[str, str] | None = None) -> dict:
     epoche = pd.Timestamp("1970-01-01")
     aktien = []
     for t, c in kurse.items():
@@ -267,6 +309,7 @@ def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int, wae: d
         aktien.append({
             "t": t, "n": name, "g": gruppe,
             "w": (wae or {}).get(t, "EUR"),
+            **({"i": isins[t]} if isins and t in isins else {}),
             "d0": tage[0], "dd": [b - a for a, b in zip(tage, tage[1:])],
             "c": [float(f"{x:.5g}") for x in c.tolist()],
         })
@@ -308,8 +351,9 @@ def main() -> None:
         listen.update(wiki_listen_laden(ordner))
 
     universum: dict[str, tuple[str, str]] = {}
+    isins: dict[str, str] = {}
     if alle or "WATCHLIST" in gewaehlt:
-        for t, n in watchlist_lesen(ordner / "watchlist.txt").items():
+        for t, n in watchlist_lesen(ordner / "watchlist.txt", isins).items():
             universum[t] = (n, "Watchlist")
     for gruppe, werte in listen.items():
         g_up = gruppe.upper()
@@ -329,7 +373,7 @@ def main() -> None:
     if a.json:
         if len(kurse) < 20:
             sys.exit("Zu wenige Kurse geladen - Datei wird nicht ueberschrieben.")
-        json_schreiben(daten_bauen(kurse, universum, a.jahre, wae), Path(a.json))
+        json_schreiben(daten_bauen(kurse, universum, a.jahre, wae, isins), Path(a.json))
         print(f"Kursdatei gespeichert: {a.json}")
         return
 
