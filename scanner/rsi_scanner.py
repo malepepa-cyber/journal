@@ -28,6 +28,7 @@ import sys
 import time
 import webbrowser
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
@@ -108,8 +109,10 @@ WIKI = {
 
 def _tabelle_finden(html: str) -> dict[str, str]:
     for df in pd.read_html(io.StringIO(html)):
-        spalten = {str(c).lower(): c for c in df.columns}
-        sym = next((spalten[k] for k in spalten if k in ("symbol", "ticker")), None)
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = [str(c[-1]) for c in df.columns]
+        spalten = {str(c).strip().lower(): c for c in df.columns}
+        sym = next((spalten[k] for k in spalten if k in ("symbol", "ticker", "ticker symbol")), None)
         nam = next((spalten[k] for k in spalten if k in ("security", "company", "name")), None)
         if sym is not None and nam is not None and len(df) > 50:
             return {str(s).strip().replace(".", "-"): str(n).strip()
@@ -266,7 +269,7 @@ def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int, wae: d
             "d0": tage[0], "dd": [b - a for a, b in zip(tage, tage[1:])],
             "c": [float(f"{x:.5g}") for x in c.tolist()],
         })
-    meta = {"erstellt": datetime.now().strftime("%d.%m.%Y %H:%M"), "jahre": jahre}
+    meta = {"erstellt": datetime.now(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y %H:%M"), "jahre": jahre}
     return {"meta": meta, "aktien": aktien}
 
 
