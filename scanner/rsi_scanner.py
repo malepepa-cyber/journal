@@ -198,9 +198,60 @@ def kurse_laden(ticker: list[str], jahre: int) -> dict[str, pd.Series]:
 
 
 # --------------------------------------------------------------------------
+# Umrechnung in Euro (Trade Republic handelt in Euro)
+# --------------------------------------------------------------------------
+WAEHRUNG_NACH_ENDUNG = {".L": "GBP", ".SW": "CHF", ".CO": "DKK", ".ST": "SEK", ".OL": "NOK"}
+EURO_ENDUNGEN = (".DE", ".F", ".PA", ".AS", ".MI", ".MC", ".BR", ".HE", ".VI", ".LS", ".IR")
+
+
+def waehrung(ticker: str) -> str:
+    if "." not in ticker:
+        return "USD"
+    endung = ticker[ticker.rfind("."):].upper()
+    if endung in EURO_ENDUNGEN:
+        return "EUR"
+    return WAEHRUNG_NACH_ENDUNG.get(endung, "EUR")
+
+
+def in_euro(kurse: dict[str, pd.Series]) -> dict[str, str]:
+    """Rechnet alle Kurse in Euro um. Gibt die Originalwaehrung je Aktie zurueck."""
+    import yfinance as yf
+    w = {t: waehrung(t) for t in kurse}
+    noetig = sorted({x for x in w.values() if x != "EUR"})
+    if not noetig:
+        return w
+    paare = [f"EUR{x}=X" for x in noetig]
+    roh = yf.download(paare, period="10y", interval="1d", auto_adjust=True, progress=False)
+    fx = {}
+    for x, paar in zip(noetig, paare):
+        try:
+            s = roh["Close"][paar] if isinstance(roh.columns, pd.MultiIndex) else roh["Close"]
+            s = s.dropna()
+            s.index = pd.to_datetime(s.index).tz_localize(None).normalize()
+            fx[x] = s[~s.index.duplicated(keep="last")]
+        except (KeyError, TypeError):
+            print(f"  Warnung: Wechselkurs EUR/{x} fehlt - {x}-Werte bleiben unumgerechnet")
+    umgerechnet = 0
+    for t, c in list(kurse.items()):
+        x = w[t]
+        if x == "EUR" or x not in fx:
+            continue
+        idx = pd.to_datetime(c.index)
+        if getattr(idx, "tz", None) is not None:
+            idx = idx.tz_localize(None)
+        idx = idx.normalize()
+        rate = fx[x].reindex(fx[x].index.union(idx)).ffill().bfill().reindex(idx).to_numpy()
+        wert = c.to_numpy() / (100.0 if t.upper().endswith(".L") else 1.0)
+        kurse[t] = pd.Series(wert / rate, index=idx)
+        umgerechnet += 1
+    print(f"  In Euro umgerechnet: {umgerechnet} Aktien ({', '.join(sorted(fx))})")
+    return w
+
+
+# --------------------------------------------------------------------------
 # Bericht schreiben (Kurse kompakt eingebettet, Auswertung im Browser)
 # --------------------------------------------------------------------------
-def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int) -> dict:
+def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int, wae: dict | None = None) -> dict:
     epoche = pd.Timestamp("1970-01-01")
     aktien = []
     for t, c in kurse.items():
@@ -211,6 +262,7 @@ def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int) -> dic
         name, gruppe = universum[t]
         aktien.append({
             "t": t, "n": name, "g": gruppe,
+            "w": (wae or {}).get(t, "EUR"),
             "d0": tage[0], "dd": [b - a for a, b in zip(tage, tage[1:])],
             "c": [float(f"{x:.5g}") for x in c.tolist()],
         })
@@ -225,8 +277,8 @@ def json_schreiben(daten: dict, pfad: Path) -> None:
     pfad.write_bytes(gzip.compress(roh, 9) if pfad.suffix == ".gz" else roh)
 
 
-def bericht_schreiben(kurse: dict[str, pd.Series], universum: dict, jahre: int, pfad: Path) -> None:
-    daten = json.dumps(daten_bauen(kurse, universum, jahre), ensure_ascii=False, separators=(",", ":"))
+def bericht_schreiben(kurse: dict[str, pd.Series], universum: dict, jahre: int, pfad: Path, wae: dict | None = None) -> None:
+    daten = json.dumps(daten_bauen(kurse, universum, jahre, wae), ensure_ascii=False, separators=(",", ":"))
     daten = daten.replace("</", "<\\/")
     vorlage = pfad.with_name("bericht_vorlage.html").read_text(encoding="utf-8")
     pfad.write_text(vorlage.replace("/*__DATEN__*/null", daten), encoding="utf-8")
@@ -264,16 +316,21 @@ def main() -> None:
     print(f"  {len(universum)} Aktien insgesamt, {a.jahre} Jahre Kurse")
     kurse = kurse_laden(list(universum), a.jahre)
     print(f"  {len(kurse)} Aktien mit Kursdaten geladen.")
+    try:
+        wae = in_euro(kurse)
+    except Exception as fehler:  # noqa: BLE001
+        print(f"  Warnung: Umrechnung in Euro fehlgeschlagen ({fehler})")
+        wae = {}
 
     if a.json:
         if len(kurse) < 20:
             sys.exit("Zu wenige Kurse geladen - Datei wird nicht ueberschrieben.")
-        json_schreiben(daten_bauen(kurse, universum, a.jahre), Path(a.json))
+        json_schreiben(daten_bauen(kurse, universum, a.jahre, wae), Path(a.json))
         print(f"Kursdatei gespeichert: {a.json}")
         return
 
     ausgabe = ordner / a.ausgabe
-    bericht_schreiben(kurse, universum, a.jahre, ausgabe)
+    bericht_schreiben(kurse, universum, a.jahre, ausgabe, wae)
     print(f"\nBericht gespeichert: {ausgabe}")
     print("Die RSI-Einstellungen veraenderst du direkt oben im Bericht.")
     if not a.nicht_oeffnen:
