@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""
+RSI-Scanner fuer Trade-Republic-Aktien
+=======================================
+
+Das Programm laedt Tageskurse (Yahoo Finance, kostenlos) fuer mehrere hundert Aktien
+und schreibt sie in den Bericht rsi_bericht.html. Die RSI-Auswertung selbst laeuft im
+Bericht: Dort stellst du RSI-Periode, Kauf- und Verkaufsgrenze, Kaufmodus und
+Zeitraum ein, und alle Zahlen werden sofort neu berechnet.
+
+Aktienlisten:
+  * eingebaut: DAX, MDAX, Euro Stoxx 50, grosse US-Werte
+  * aus Wikipedia (aktuell gehalten): S&P 500 und Nasdaq-100
+  * eigene Werte: watchlist.txt (eine Yahoo-Kennung pro Zeile, z. B. ADS.DE Adidas)
+Alle Aktien dieser Indizes werden ueber LS Exchange gehandelt, den Handelsplatz von
+Trade Republic.
+
+Start:    python rsi_scanner.py            Optionen: python rsi_scanner.py --help
+Keine Anlageberatung.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import io
+import json
+import sys
+import time
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+# --------------------------------------------------------------------------
+# Eingebaute Aktienlisten (Yahoo-Finance-Kennungen)
+# Fehlende oder umbenannte Kennungen werden beim Laden uebersprungen.
+# --------------------------------------------------------------------------
+LISTEN: dict[str, dict[str, str]] = {
+    "DAX": {
+        "ADS.DE": "Adidas", "AIR.DE": "Airbus", "ALV.DE": "Allianz", "BAS.DE": "BASF",
+        "BAYN.DE": "Bayer", "BEI.DE": "Beiersdorf", "BMW.DE": "BMW", "BNR.DE": "Brenntag",
+        "CBK.DE": "Commerzbank", "CON.DE": "Continental", "DB1.DE": "Deutsche Börse",
+        "DBK.DE": "Deutsche Bank", "DHL.DE": "DHL Group", "DTE.DE": "Deutsche Telekom",
+        "DTG.DE": "Daimler Truck", "ENR.DE": "Siemens Energy", "EOAN.DE": "E.ON",
+        "FME.DE": "Fresenius Medical Care", "FRE.DE": "Fresenius", "G1A.DE": "GEA Group",
+        "HEI.DE": "Heidelberg Materials", "HEN3.DE": "Henkel", "HNR1.DE": "Hannover Rück",
+        "IFX.DE": "Infineon", "MBG.DE": "Mercedes-Benz", "MRK.DE": "Merck KGaA",
+        "MTX.DE": "MTU Aero Engines", "MUV2.DE": "Munich Re", "P911.DE": "Porsche AG",
+        "PAH3.DE": "Porsche SE", "QIA.DE": "Qiagen", "RHM.DE": "Rheinmetall", "RWE.DE": "RWE",
+        "SAP.DE": "SAP", "SHL.DE": "Siemens Healthineers", "SIE.DE": "Siemens",
+        "SRT3.DE": "Sartorius", "SY1.DE": "Symrise", "VNA.DE": "Vonovia",
+        "VOW3.DE": "Volkswagen", "ZAL.DE": "Zalando", "HAG.DE": "Hensoldt", "SCR.DE": "Scout24",
+    },
+    "MDAX": {
+        "AIXA.DE": "Aixtron", "AT1.DE": "Aroundtown", "BC8.DE": "Bechtle", "BOSS.DE": "Hugo Boss",
+        "COK.DE": "Cancom", "DWNI.DE": "Deutsche Wohnen", "EVK.DE": "Evonik", "EVT.DE": "Evotec",
+        "FNTN.DE": "Freenet", "FPE3.DE": "Fuchs", "FRA.DE": "Fraport", "GXI.DE": "Gerresheimer",
+        "HOT.DE": "Hochtief", "JUN3.DE": "Jungheinrich", "KGX.DE": "Kion", "KBX.DE": "Knorr-Bremse",
+        "LEG.DE": "LEG Immobilien", "LHA.DE": "Lufthansa", "LXS.DE": "Lanxess", "NDA.DE": "Aurubis",
+        "NEM.DE": "Nemetschek", "PUM.DE": "Puma", "RAA.DE": "Rational", "RRTL.DE": "RTL Group",
+        "SDF.DE": "K+S", "TAG.DE": "TAG Immobilien",
+        "TKA.DE": "Thyssenkrupp", "TLX.DE": "Talanx", "TMV.DE": "TeamViewer", "UTDI.DE": "United Internet",
+        "WAF.DE": "Siltronic", "WCH.DE": "Wacker Chemie", "8TRA.DE": "Traton", "AG1.DE": "Auto1",
+        "DHER.DE": "Delivery Hero", "HFG.DE": "HelloFresh", "KRN.DE": "Krones", "OHB.DE": "OHB",
+        "RENK.DE": "Renk", "SAX.DE": "Ströer", "STM.DE": "Stabilus", "TUI1.DE": "TUI",
+        "NDX1.DE": "Nordex", "SMHN.DE": "Süss Microtec", "DUE.DE": "Dürr", "BFSA.DE": "Befesa",
+    },
+    "EURO STOXX 50 (ohne DE)": {
+        "ASML.AS": "ASML", "MC.PA": "LVMH", "OR.PA": "L'Oréal", "TTE.PA": "TotalEnergies",
+        "SAN.PA": "Sanofi", "AI.PA": "Air Liquide", "SU.PA": "Schneider Electric",
+        "AIR.PA": "Airbus (Paris)", "BNP.PA": "BNP Paribas", "CS.PA": "AXA", "DG.PA": "Vinci",
+        "EL.PA": "EssilorLuxottica", "KER.PA": "Kering", "RMS.PA": "Hermès", "SAF.PA": "Safran",
+        "BN.PA": "Danone", "RI.PA": "Pernod Ricard", "STLAM.MI": "Stellantis", "ENEL.MI": "Enel",
+        "ENI.MI": "Eni", "ISP.MI": "Intesa Sanpaolo", "UCG.MI": "UniCredit", "RACE.MI": "Ferrari",
+        "IBE.MC": "Iberdrola", "SAN.MC": "Banco Santander", "BBVA.MC": "BBVA", "ITX.MC": "Inditex",
+        "INGA.AS": "ING", "PRX.AS": "Prosus", "ADYEN.AS": "Adyen", "AD.AS": "Ahold Delhaize",
+        "ABI.BR": "AB InBev", "NOKIA.HE": "Nokia", "NDA-FI.HE": "Nordea",
+    },
+    "USA": {
+        "AAPL": "Apple", "MSFT": "Microsoft", "NVDA": "Nvidia", "AMZN": "Amazon",
+        "GOOGL": "Alphabet", "META": "Meta", "TSLA": "Tesla", "AVGO": "Broadcom",
+        "BRK-B": "Berkshire Hathaway", "JPM": "JPMorgan", "V": "Visa", "MA": "Mastercard",
+        "UNH": "UnitedHealth", "JNJ": "Johnson & Johnson", "LLY": "Eli Lilly", "PFE": "Pfizer",
+        "MRK": "Merck & Co", "ABBV": "AbbVie", "KO": "Coca-Cola", "PEP": "PepsiCo",
+        "PG": "Procter & Gamble", "WMT": "Walmart", "COST": "Costco", "HD": "Home Depot",
+        "MCD": "McDonald's", "NKE": "Nike", "SBUX": "Starbucks", "DIS": "Disney",
+        "NFLX": "Netflix", "ADBE": "Adobe", "CRM": "Salesforce", "ORCL": "Oracle",
+        "INTC": "Intel", "AMD": "AMD", "QCOM": "Qualcomm", "TXN": "Texas Instruments",
+        "CSCO": "Cisco", "IBM": "IBM", "PYPL": "PayPal", "UBER": "Uber", "ABNB": "Airbnb",
+        "BA": "Boeing", "CAT": "Caterpillar", "DE": "Deere", "GE": "GE Aerospace",
+        "XOM": "ExxonMobil", "CVX": "Chevron", "BAC": "Bank of America", "GS": "Goldman Sachs",
+        "PLTR": "Palantir", "SHOP": "Shopify", "MU": "Micron", "AMAT": "Applied Materials",
+        "LULU": "Lululemon", "TGT": "Target", "CMG": "Chipotle", "BABA": "Alibaba",
+        "NVO": "Novo Nordisk", "TSM": "TSMC", "SPOT": "Spotify",
+    },
+}
+
+
+# --------------------------------------------------------------------------
+# Grosse Listen aus Wikipedia (mit Zwischenspeicher, falls offline)
+# --------------------------------------------------------------------------
+WIKI = {
+    "S&P 500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+    "Nasdaq-100": "https://en.wikipedia.org/wiki/Nasdaq-100",
+}
+
+
+def _tabelle_finden(html: str) -> dict[str, str]:
+    for df in pd.read_html(io.StringIO(html)):
+        spalten = {str(c).lower(): c for c in df.columns}
+        sym = next((spalten[k] for k in spalten if k in ("symbol", "ticker")), None)
+        nam = next((spalten[k] for k in spalten if k in ("security", "company", "name")), None)
+        if sym is not None and nam is not None and len(df) > 50:
+            return {str(s).strip().replace(".", "-"): str(n).strip()
+                    for s, n in zip(df[sym], df[nam]) if isinstance(s, str) and s.strip()}
+    return {}
+
+
+def wiki_listen_laden(ordner: Path) -> dict[str, dict[str, str]]:
+    cache = ordner / "listen_cache.json"
+    alt = {}
+    if cache.exists():
+        try:
+            alt = json.loads(cache.read_text(encoding="utf-8"))
+        except ValueError:
+            alt = {}
+    neu = {}
+    try:
+        import requests
+        for gruppe, url in WIKI.items():
+            try:
+                r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 RSI-Scanner"})
+                r.raise_for_status()
+                werte = _tabelle_finden(r.text)
+                if werte:
+                    neu[gruppe] = werte
+                    print(f"  {gruppe}: {len(werte)} Aktien aus Wikipedia")
+            except Exception as fehler:  # noqa: BLE001
+                print(f"  {gruppe}: Wikipedia nicht erreichbar ({fehler.__class__.__name__}), nehme gespeicherte Liste")
+    except ImportError:
+        pass
+    ergebnis = {**alt, **neu}
+    if neu:
+        cache.write_text(json.dumps(ergebnis, ensure_ascii=False, indent=1), encoding="utf-8")
+    return ergebnis
+
+
+def watchlist_lesen(pfad: Path) -> dict[str, str]:
+    if not pfad.exists():
+        pfad.write_text(
+            "# Eigene Aktien - eine Yahoo-Finance-Kennung pro Zeile, optional mit Name\n"
+            "# Deutsche Aktien enden auf .DE (Xetra), z. B.:\n"
+            "# ADS.DE Adidas\n# NVDA Nvidia\n", encoding="utf-8")
+        return {}
+    werte = {}
+    for zeile in pfad.read_text(encoding="utf-8").splitlines():
+        zeile = zeile.strip()
+        if zeile and not zeile.startswith("#"):
+            teile = zeile.split(maxsplit=1)
+            werte[teile[0].upper()] = teile[1] if len(teile) > 1 else teile[0].upper()
+    return werte
+
+
+# --------------------------------------------------------------------------
+# Kurse laden
+# --------------------------------------------------------------------------
+def kurse_laden(ticker: list[str], jahre: int) -> dict[str, pd.Series]:
+    try:
+        import yfinance as yf
+    except ImportError:
+        sys.exit("Das Paket 'yfinance' fehlt. Bitte einmal ausfuehren:\n"
+                 "    pip install yfinance pandas numpy lxml")
+    daten: dict[str, pd.Series] = {}
+    paket = 60
+    for start in range(0, len(ticker), paket):
+        teil = ticker[start:start + paket]
+        print(f"  Lade Kurse {start + 1}-{start + len(teil)} von {len(ticker)} ...", flush=True)
+        for versuch in range(2):
+            try:
+                roh = yf.download(teil, period=f"{jahre}y", interval="1d", group_by="ticker",
+                                  auto_adjust=True, progress=False, threads=True)
+                break
+            except Exception:  # noqa: BLE001
+                time.sleep(5)
+        else:
+            continue
+        for t in teil:
+            try:
+                df = roh[t] if isinstance(roh.columns, pd.MultiIndex) else roh
+                c = df["Close"].dropna()
+                if len(c) >= 60:
+                    daten[t] = c
+            except (KeyError, ValueError, TypeError):
+                pass
+        time.sleep(1)
+    return daten
+
+
+# --------------------------------------------------------------------------
+# Bericht schreiben (Kurse kompakt eingebettet, Auswertung im Browser)
+# --------------------------------------------------------------------------
+def daten_bauen(kurse: dict[str, pd.Series], universum: dict, jahre: int) -> dict:
+    epoche = pd.Timestamp("1970-01-01")
+    aktien = []
+    for t, c in kurse.items():
+        idx = c.index
+        if getattr(idx, "tz", None) is not None:
+            idx = idx.tz_localize(None)
+        tage = ((idx.normalize() - epoche).days).tolist()
+        name, gruppe = universum[t]
+        aktien.append({
+            "t": t, "n": name, "g": gruppe,
+            "d0": tage[0], "dd": [b - a for a, b in zip(tage, tage[1:])],
+            "c": [float(f"{x:.5g}") for x in c.tolist()],
+        })
+    meta = {"erstellt": datetime.now().strftime("%d.%m.%Y %H:%M"), "jahre": jahre}
+    return {"meta": meta, "aktien": aktien}
+
+
+def json_schreiben(daten: dict, pfad: Path) -> None:
+    """Kompakte Kursdatei fuer das Aktien-Journal (gzip, wenn die Endung .gz ist)."""
+    roh = json.dumps(daten, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    pfad.write_bytes(gzip.compress(roh, 9) if pfad.suffix == ".gz" else roh)
+
+
+def bericht_schreiben(kurse: dict[str, pd.Series], universum: dict, jahre: int, pfad: Path) -> None:
+    daten = json.dumps(daten_bauen(kurse, universum, jahre), ensure_ascii=False, separators=(",", ":"))
+    daten = daten.replace("</", "<\\/")
+    vorlage = pfad.with_name("bericht_vorlage.html").read_text(encoding="utf-8")
+    pfad.write_text(vorlage.replace("/*__DATEN__*/null", daten), encoding="utf-8")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="RSI-Scanner fuer Trade-Republic-Aktien")
+    p.add_argument("--jahre", type=int, default=5, help="Wie viele Jahre Kurse laden (Standard 5)")
+    p.add_argument("--listen", default="alle",
+                   help="Kommagetrennt: DAX,MDAX,EURO,USA,S&P,NASDAQ,WATCHLIST oder 'alle'")
+    p.add_argument("--ausgabe", default="rsi_bericht.html", help="Dateiname des Berichts")
+    p.add_argument("--nicht-oeffnen", action="store_true", help="Bericht nicht automatisch oeffnen")
+    p.add_argument("--json", help="Statt des Berichts eine Kursdatei schreiben (z. B. kurse.json.gz)")
+    a = p.parse_args()
+
+    ordner = Path(__file__).resolve().parent
+    gewaehlt = [s.strip().upper() for s in a.listen.split(",")]
+    alle = "ALLE" in gewaehlt
+
+    print("RSI-Scanner: Aktienlisten werden zusammengestellt ...")
+    listen = dict(LISTEN)
+    if alle or any(g.startswith(("S&P", "SP", "NASDAQ")) for g in gewaehlt):
+        listen.update(wiki_listen_laden(ordner))
+
+    universum: dict[str, tuple[str, str]] = {}
+    if alle or "WATCHLIST" in gewaehlt:
+        for t, n in watchlist_lesen(ordner / "watchlist.txt").items():
+            universum[t] = (n, "Watchlist")
+    for gruppe, werte in listen.items():
+        g_up = gruppe.upper()
+        if alle or any(g_up.startswith(g) or (g == "SP500" and g_up.startswith("S&P")) for g in gewaehlt):
+            for t, n in werte.items():
+                universum.setdefault(t, (n, gruppe))
+
+    print(f"  {len(universum)} Aktien insgesamt, {a.jahre} Jahre Kurse")
+    kurse = kurse_laden(list(universum), a.jahre)
+    print(f"  {len(kurse)} Aktien mit Kursdaten geladen.")
+
+    if a.json:
+        if len(kurse) < 20:
+            sys.exit("Zu wenige Kurse geladen - Datei wird nicht ueberschrieben.")
+        json_schreiben(daten_bauen(kurse, universum, a.jahre), Path(a.json))
+        print(f"Kursdatei gespeichert: {a.json}")
+        return
+
+    ausgabe = ordner / a.ausgabe
+    bericht_schreiben(kurse, universum, a.jahre, ausgabe)
+    print(f"\nBericht gespeichert: {ausgabe}")
+    print("Die RSI-Einstellungen veraenderst du direkt oben im Bericht.")
+    if not a.nicht_oeffnen:
+        webbrowser.open(ausgabe.as_uri())
+
+
+if __name__ == "__main__":
+    main()

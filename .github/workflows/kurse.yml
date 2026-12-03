@@ -1,0 +1,50 @@
+name: Kurse für den RSI-Scanner laden
+
+# Lädt jeden Werktag nach US-Börsenschluss die Tageskurse (Yahoo Finance) und legt sie
+# als daten/kurse.json.gz in den Branch "daten". Das Aktien-Journal liest sie von dort.
+on:
+  schedule:
+    - cron: "35 22 * * 1-5"   # 23:35 Uhr (Winterzeit) / 00:35 Uhr (Sommerzeit) deutscher Zeit
+  workflow_dispatch:          # manuell: Reiter "Actions" -> "Kurse ..." -> "Run workflow"
+  push:
+    branches: [main]
+    paths:
+      - "scanner/**"
+      - ".github/workflows/kurse.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kurse
+  cancel-in-progress: true
+
+jobs:
+  kurse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pakete installieren
+        run: pip install --quiet yfinance pandas numpy lxml requests
+
+      - name: Kurse laden
+        run: python scanner/rsi_scanner.py --json "$RUNNER_TEMP/daten/kurse.json.gz" --nicht-oeffnen
+
+      - name: In Branch "daten" veröffentlichen (ohne Verlauf, damit das Repository klein bleibt)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/daten"
+          git init -q
+          git checkout -q -b daten
+          git config user.name "kurs-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add kurse.json.gz
+          git commit -q -m "Kurse vom $(date -u +%Y-%m-%d)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" daten

@@ -1,0 +1,4 @@
+# Eigene Aktien fuer den RSI-Scanner - eine Yahoo-Finance-Kennung pro Zeile, optional mit Name
+# Deutsche Aktien enden auf .DE (Xetra). Beispiele:
+# ADS.DE Adidas
+# NVDA Nvidia

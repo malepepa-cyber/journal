@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI-Scanner</title>
+<style>
+:root{--bg:#0e0e0f;--card:#17171a;--line:#2a2a2f;--ink:#ececef;--dim:#9a9aa3;--grn:#3ccf7a;--red:#ff5a4e;--blu:#5b8cff;--vio:#9d7bff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1320px;margin:0 auto;padding:24px max(3vw,14px) 60px}
+h1{font-size:30px;line-height:1.1;margin:0 0 4px}
+h2{font-size:20px;margin:0 0 10px}
+.sub{color:var(--dim);font-size:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:18px 0}
+.regler{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px 22px;align-items:end}
+.regler label{display:block;color:var(--dim);font-size:13px;margin-bottom:4px}
+.regler label b{color:var(--ink);font-size:16px;float:right}
+input[type=range]{width:100%;accent-color:var(--vio);height:28px}
+select,input[type=number],input[type=search]{background:#0e0e0f;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:8px 10px;font:inherit;font-size:16px;min-height:40px;width:100%}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+.presets span{color:var(--dim);font-size:13px;margin-right:4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:26px;line-height:1.2}
+.kpi>span{color:var(--dim);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
+.chip{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;min-height:38px}
+.chip.on{background:var(--ink);color:#000;border-color:var(--ink)}
+.bar input[type=search]{border-radius:999px;flex:1 1 200px;max-width:320px;width:auto;background:var(--card)}
+.scroll{overflow:auto;border:1px solid var(--line);border-radius:12px}.lang{max-height:72vh}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:right}
+th{color:var(--dim);font-weight:500;cursor:pointer;user-select:none;position:sticky;top:0;background:var(--card);z-index:1}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+#rows tr{cursor:pointer}#rows tr:hover{background:#1d1d21}#rows tr.sel{background:#22222a}
+.tag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600}
+.t-KAUFEN{background:var(--grn);color:#04150b}.t-VERKAUFEN{background:var(--red);color:#1b0503}
+.t-HALTEN{background:#1f3326;color:var(--grn)}.t-NAH{background:#2b2540;color:var(--vio)}
+.pos{color:var(--grn)}.neg{color:var(--red)}.mut{color:var(--dim)}
+.rsib{display:inline-block;width:46px;height:6px;border-radius:3px;background:#2a2a2f;vertical-align:middle;margin-left:6px;position:relative;overflow:hidden}
+.rsib i{position:absolute;inset:0 auto 0 0;border-radius:3px}
+#detail{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:24px}
+.fig{position:relative;height:300px}.fig.small{height:150px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 18px;margin:12px 0 16px}
+.facts div>span{display:block;color:var(--dim);font-size:12px}.facts div>b{font-size:18px}
+.mk{cursor:pointer}
+.zinfo{position:absolute;z-index:3;background:#0b0b0c;border:1px solid #3a3a44;border-radius:12px;padding:12px 14px;font-size:13px;min-width:230px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.zinfo b.gross{display:block;font-size:24px;line-height:1.2;margin:2px 0 6px}
+.zinfo table{font-size:13px}.zinfo td{padding:2px 0;border:0;text-align:left}.zinfo td+td{text-align:right;padding-left:14px}
+.zinfo button{position:absolute;top:6px;right:8px;background:none;border:0;color:var(--dim);font-size:18px;cursor:pointer;width:32px;height:32px}
+#dZyklen tr{cursor:pointer}#dZyklen tr.sel{background:#22222a}
+.tipp{color:var(--dim);font-size:13px;margin:0 0 6px}
+.note{color:var(--dim);font-size:13px;margin-top:22px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--dim);font-size:13px;margin:4px 0 8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.btn{background:var(--ink);color:#000;border:0;border-radius:10px;padding:9px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:40px}
+.btn.zweit{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+.btn.klein{min-height:32px;padding:4px 10px;font-size:13px}
+.kaufform{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;align-items:end;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px}
+.kaufform[hidden]{display:none}
+.kaufform label{display:block;color:var(--dim);font-size:12px;margin-bottom:3px}
+#posTab td:last-child{text-align:right}
+.hinweis{color:var(--dim);font-size:13px;margin:8px 0 0}
+@media(max-width:600px){h1{font-size:24px}th,td{padding:8px 6px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>RSI-Scanner</h1>
+  <div class="sub" id="meta"></div>
+
+  <section class="panel" aria-label="Einstellungen">
+    <div class="regler">
+      <div><label for="kauf">Kaufen, wenn RSI ≤ <b id="kaufW"></b></label><input type="range" id="kauf" min="5" max="50" step="1"></div>
+      <div><label for="verkauf">Verkaufen, wenn RSI ≥ <b id="verkaufW"></b></label><input type="range" id="verkauf" min="40" max="95" step="1"></div>
+      <div><label for="periode">RSI-Periode (Tage) <b id="periodeW"></b></label><input type="range" id="periode" min="2" max="30" step="1"></div>
+      <div><label for="modus">Kaufzeitpunkt</label>
+        <select id="modus"><option value="unter">Sobald RSI unter der Grenze ist</option><option value="dreht">Wenn RSI wieder über die Grenze steigt</option></select></div>
+      <div><label for="zeitraum">Auswertungszeitraum</label>
+        <select id="zeitraum"><option value="1">1 Jahr</option><option value="2">2 Jahre</option><option value="3">3 Jahre</option><option value="5">5 Jahre</option></select></div>
+      <div><label for="trend">Trendfilter</label>
+        <select id="trend"><option value="0">Aus</option><option value="200">Nur kaufen über 200-Tage-Linie</option></select></div>
+      <div><label for="minz">Mindestens Zyklen</label><input type="number" id="minz" min="0" max="30" step="1"></div>
+      <div><label for="frisch">Signal gilt als neu (Handelstage)</label><input type="number" id="frisch" min="1" max="30" step="1"></div>
+    </div>
+    <div class="presets"><span>Schnellwahl:</span>
+      <button class="chip" data-p="30,70,14">Klassisch 30 / 70</button>
+      <button class="chip" data-p="30,55,14">Kurzfristig 30 / 55</button>
+      <button class="chip" data-p="35,65,14">Mehr Signale 35 / 65</button>
+      <button class="chip" data-p="10,70,2">RSI(2) 10 / 70</button>
+    </div>
+  </section>
+
+  <section class="panel" id="posBereich">
+    <div class="bar" style="justify-content:space-between;margin-top:0">
+      <h2 style="margin:0">Meine Positionen</h2>
+      <div class="bar" style="margin:0">
+        <button class="btn" id="zumJournal">Ins Aktien-Journal exportieren</button>
+        <button class="btn zweit" id="sichern">Sicherung speichern</button>
+        <label class="btn zweit" for="laden" style="display:inline-flex;align-items:center">Sicherung laden</label>
+        <input type="file" id="laden" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <div class="scroll"><table id="posTab"><thead><tr><th>Aktie</th><th>Status</th><th>Kauf</th><th>Kaufkurs</th><th>Stück</th><th>Kurs jetzt / Verkauf</th><th>Gewinn</th><th>Gewinn €</th><th>RSI jetzt</th><th></th></tr></thead><tbody id="posRows"></tbody></table></div>
+    <p class="hinweis" id="posInfo"></p>
+  </section>
+
+  <div class="kpis" id="kpis"></div>
+
+  <section id="detail" hidden>
+    <h2 id="dTitel"></h2>
+    <div class="facts" id="dFakten"></div>
+    <div class="bar"><button class="btn" id="gekauft">Ich habe diese Aktie gekauft</button></div>
+    <form class="kaufform" id="kaufForm" hidden>
+      <div><label for="kfDatum">Kaufdatum</label><input type="date" id="kfDatum" required></div>
+      <div><label for="kfKurs">Kaufkurs (€)</label><input type="number" id="kfKurs" step="0.01" min="0" required></div>
+      <div><label for="kfStueck">Stück</label><input type="number" id="kfStueck" step="any" min="0" required></div>
+      <div><label for="kfGeb">Gebühr (€)</label><input type="number" id="kfGeb" step="0.01" min="0" value="1"></div>
+      <div class="bar" style="margin:0"><button class="btn" type="submit">Speichern</button><button class="btn zweit" type="button" id="kfAbbruch">Abbrechen</button></div>
+    </form>
+    <div class="legend"><span><i style="background:var(--grn)"></i>Kauf</span><span><i style="background:var(--red)"></i>Verkauf</span><span><i style="background:var(--blu)"></i>Schlusskurs</span><span><i style="background:#ffb648"></i>200-Tage-Linie</span><span><i style="background:var(--vio)"></i>RSI</span></div>
+    <p class="tipp">Tipp: Klick auf ein grünes oder rotes Zeichen (oder eine Zeile unten) zeigt den Gewinn dieses Zyklus.</p>
+    <div class="fig" id="fKurs"><svg></svg><div class="zinfo" id="zInfo" hidden></div></div>
+    <div class="fig small" id="fRsi"><svg></svg></div>
+    <h2 style="margin-top:18px">Alle Zyklen</h2>
+    <div class="scroll"><table><thead><tr><th>Kauf</th><th>Kaufkurs</th><th>Verkauf</th><th>Verkaufskurs</th><th>Gewinn</th><th>Tief→Hoch</th><th>Max. Rückgang</th><th>Tage</th></tr></thead><tbody id="dZyklen"></tbody></table></div>
+  </section>
+
+  <h2>Alle Aktien</h2>
+  <div class="bar" id="filter">
+    <button class="chip on" data-f="">Alle</button>
+    <button class="chip" data-f="KAUFEN">Kaufsignal</button>
+    <button class="chip" data-f="VERKAUFEN">Verkaufsignal</button>
+    <button class="chip" data-f="HALTEN">Offene Position</button>
+    <button class="chip" data-f="NAH">Nahe Kaufzone</button>
+    <input type="search" id="suche" placeholder="Aktie suchen …" aria-label="Aktie suchen">
+  </div>
+  <div class="bar" id="gruppen"></div>
+  <div class="scroll lang">
+    <table id="haupt">
+      <thead><tr>
+        <th data-k="n">Aktie</th><th data-k="signal">Signal</th><th data-k="rsi">RSI jetzt</th>
+        <th data-k="kurs">Kurs</th><th data-k="offen_g">Offen seit Kauf</th>
+        <th data-k="anzahl">Zyklen</th><th data-k="avg">Ø Kauf→Verkauf</th>
+        <th data-k="avg_th">Ø Tief→Hoch</th><th data-k="treffer">Trefferquote</th>
+        <th data-k="avg_tage">Ø Tage</th><th data-k="avg_minus">Ø Rückgang nach Kauf</th>
+        <th data-k="strat">Strategie gesamt</th><th data-k="halten">Kaufen &amp; Halten</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <p class="note">
+    <b>So liest du die Tabelle:</b> „Ø Kauf→Verkauf“ ist der durchschnittliche Kursgewinn, wenn man am Tag des Kaufsignals gekauft und
+    am ersten Tag mit RSI über der Verkaufsgrenze verkauft hätte. „Ø Tief→Hoch“ ist die Spanne vom tiefsten zum höchsten Schlusskurs
+    innerhalb eines Zyklus – das Maximum bei perfektem Timing. „Ø Rückgang nach Kauf“ zeigt, wie weit der Kurs nach dem Kauf im Schnitt
+    noch gefallen ist. „Strategie gesamt“ verkettet alle Zyklen im Zeitraum, „Kaufen &amp; Halten“ ist die Kursentwicklung im selben Zeitraum.
+    Kurse von Yahoo Finance, Schlusskurse ohne Gebühren und Steuern. Vergangene Ergebnisse sind keine Garantie. Keine Anlageberatung.
+  </p>
+</div>
+
+<script>
+{
+const DATEN = /*__DATEN__*/null;
+const M = DATEN.meta;
+// Daten entpacken: Tage seit 1970 und Schlusskurse
+const A = DATEN.aktien.map(a => { const d = [a.d0]; for (const x of a.dd) d.push(d[d.length - 1] + x); return {t: a.t, n: a.n, g: a.g, tage: d, c: a.c}; });
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf = (x, d = 1, plus = true) => x == null ? '<span class="mut">–</span>'
+  : `<span class="${x > 0 ? 'pos' : x < 0 ? 'neg' : ''}">${plus && x > 0 ? '+' : ''}${x.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d})}</span>`;
+const n2 = (x, d = 2) => x == null ? '–' : x.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+const tagStr = t => new Date(t * 864e5).toISOString().slice(0, 10);
+const dt = t => t == null ? '–' : tagStr(t).split('-').reverse().join('.');
+const SIG = {KAUFEN: 'Kaufen', VERKAUFEN: 'Verkaufen', HALTEN: 'Position offen', NAH: 'Nahe Kaufzone'};
+const mittel = v => v.length ? v.reduce((s, x) => s + x, 0) / v.length : null;
+
+// Einstellungen (im Browser gemerkt)
+const STD = {kauf: 30, verkauf: 70, periode: 14, modus: 'unter', zeitraum: String(Math.min(M.jahre, 5)), trend: '0', minz: 0, frisch: 5};
+let E = {...STD};
+try { Object.assign(E, JSON.parse(localStorage.getItem('rsiScanner') || '{}')); } catch (e) {}
+const ids = Object.keys(STD);
+
+// ---------- Berechnung ----------
+function rsiBerechnen(c, p) {
+  const r = new Array(c.length).fill(null); let g = 0, l = 0;
+  for (let i = 1; i < c.length; i++) {
+    const d = c[i] - c[i - 1], up = d > 0 ? d : 0, dn = d < 0 ? -d : 0;
+    if (i <= p) { g += up; l += dn; if (i < p) continue; g /= p; l /= p; }
+    else { g = (g * (p - 1) + up) / p; l = (l * (p - 1) + dn) / p; }
+    r[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return r;
+}
+function smaBerechnen(c, p) {
+  const r = new Array(c.length).fill(null); let s = 0;
+  for (let i = 0; i < c.length; i++) { s += c[i]; if (i >= p) s -= c[i - p]; if (i >= p - 1) r[i] = s / p; }
+  return r;
+}
+function zyklus(a, i, j) {
+  const c = a.c; let tp = i;
+  for (let k = i; k <= j; k++) if (c[k] < c[tp]) tp = k;
+  let hoch = c[tp]; for (let k = tp; k <= j; k++) if (c[k] > hoch) hoch = c[k];
+  return {ki: i, vi: j, kauf_datum: a.tage[i], kauf_kurs: c[i], verkauf_datum: a.tage[j], verkauf_kurs: c[j],
+    gewinn: (c[j] / c[i] - 1) * 100, tief_hoch: (hoch / c[tp] - 1) * 100, max_minus: (c[tp] / c[i] - 1) * 100,
+    tage: a.tage[j] - a.tage[i]};
+}
+function auswerten(a) {
+  const c = a.c, n = c.length, r = rsiBerechnen(c, E.periode);
+  const sma = +E.trend ? smaBerechnen(c, +E.trend) : null;
+  const grenze = a.tage[n - 1] - Math.round(+E.zeitraum * 365.25);
+  let start = a.tage.findIndex(t => t >= grenze); if (start < 1) start = 1;
+  const Z = []; let offen = null, unten = false;
+  for (let i = start; i < n; i++) {
+    if (r[i] == null) continue;
+    if (offen == null) {
+      const trendOk = !sma || (sma[i] != null && c[i] > sma[i]);
+      if (E.modus === 'dreht') {
+        if (r[i] <= E.kauf) unten = true;
+        else if (unten) { unten = false; if (trendOk) offen = i; }
+      } else if (r[i] <= E.kauf && trendOk) offen = i;
+    } else if (r[i] >= E.verkauf) { Z.push(zyklus(a, offen, i)); offen = null; }
+  }
+  const op = offen != null ? {...zyklus(a, offen, n - 1), offen: true} : null;
+  const g = Z.map(z => z.gewinn), letzte = n - E.frisch;
+  const rsi = r[n - 1];
+  let signal = '';
+  if (op && op.ki >= letzte) signal = 'KAUFEN';
+  else if (Z.length && Z[Z.length - 1].vi >= letzte) signal = 'VERKAUFEN';
+  else if (op) signal = 'HALTEN';
+  else if (rsi != null && rsi <= E.kauf + 5) signal = 'NAH';
+  return Object.assign(a, {
+    r, sma, start, zyklen: Z, offen: op, signal, rsi, kurs: c[n - 1], datum: a.tage[n - 1],
+    offen_g: op ? op.gewinn : null, anzahl: Z.length, avg: mittel(g),
+    median: g.length ? [...g].sort((x, y) => x - y)[Math.floor(g.length / 2)] : null,
+    treffer: g.length ? g.filter(x => x > 0).length / g.length * 100 : null,
+    avg_th: mittel(Z.map(z => z.tief_hoch)), avg_tage: mittel(Z.map(z => z.tage)), avg_minus: mittel(Z.map(z => z.max_minus)),
+    strat: g.length ? (g.reduce((p, x) => p * (1 + x / 100), 1) - 1) * 100 : null,
+    halten: (c[n - 1] / c[start] - 1) * 100,
+  });
+}
+
+// ---------- Anzeige ----------
+let filt = '', grp = '', such = '', sortK = null, sortAuf = false, sel = null, aktuell = null, selZ = null;
+const gruppen = [...new Set(A.map(a => a.g))];
+document.getElementById('gruppen').innerHTML = ['<button class="chip on" data-g="">Alle Listen</button>']
+  .concat(gruppen.map(g => `<button class="chip" data-g="${esc(g)}">${esc(g)} (${A.filter(a => a.g === g).length})</button>`)).join('');
+
+function sichtbar() { return A.filter(a => a.anzahl >= E.minz); }
+
+function allesNeu() {
+  A.forEach(auswerten);
+  document.getElementById('meta').textContent = `Kurse vom ${M.erstellt} · ${A.length} Aktien · RSI(${E.periode}) · Kauf bei RSI ≤ ${E.kauf} · Verkauf bei RSI ≥ ${E.verkauf} · letzte ${E.zeitraum} Jahr(e)`;
+  const S = sichtbar(), Z = S.flatMap(a => a.zyklen);
+  const cnt = k => S.filter(a => a.signal === k).length;
+  document.getElementById('kpis').innerHTML = [
+    [cnt('KAUFEN'), 'Aktien mit neuem Kaufsignal'],
+    [cnt('VERKAUFEN'), 'Aktien mit neuem Verkaufsignal'],
+    [nf(mittel(Z.map(z => z.gewinn))) + ' %', `Ø Gewinn je Zyklus (${Z.length} Zyklen)`],
+    [nf(mittel(Z.map(z => z.tief_hoch))) + ' %', 'Ø Spanne Tief→Hoch je Zyklus'],
+    [nf(Z.length ? Z.filter(z => z.gewinn > 0).length / Z.length * 100 : null, 0, false) + ' %', 'Trefferquote (Zyklen im Plus)'],
+    [Z.length ? Math.round(mittel(Z.map(z => z.tage))) + ' Tage' : '–', 'Ø Haltedauer'],
+  ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join('');
+  zeichneTabelle();
+  zeichnePositionen();
+  if (aktuell) zeigeDetail(aktuell.t, false);
+}
+
+function zeichneTabelle() {
+  let L = sichtbar().filter(a => (!filt || a.signal === filt) && (!grp || a.g === grp)
+    && (!such || (a.n + ' ' + a.t).toLowerCase().includes(such)));
+  const reihe = {KAUFEN: 0, VERKAUFEN: 1, HALTEN: 2, NAH: 3, '': 4};
+  L = [...L].sort(sortK ? (x, y) => {
+    const a = x[sortK], b = y[sortK];
+    if (a == null) return 1; if (b == null) return -1;
+    return (typeof a === 'string' ? a.localeCompare(b) : a - b) * (sortAuf ? 1 : -1);
+  } : (x, y) => reihe[x.signal] - reihe[y.signal] || (y.avg ?? -999) - (x.avg ?? -999));
+  document.getElementById('rows').innerHTML = L.map(a => {
+    const rc = a.rsi <= E.kauf ? 'var(--grn)' : a.rsi >= E.verkauf ? 'var(--red)' : 'var(--vio)';
+    return `<tr data-t="${esc(a.t)}" class="${a.t === sel ? 'sel' : ''}">
+      <td><b>${esc(a.n)}</b> <span class="mut">${esc(a.t)}</span></td>
+      <td>${a.signal ? `<span class="tag t-${a.signal}">${SIG[a.signal]}</span>` : ''}</td>
+      <td>${n2(a.rsi, 1)}<span class="rsib"><i style="width:${a.rsi ?? 0}%;background:${rc}"></i></span></td>
+      <td>${n2(a.kurs)}</td>
+      <td>${a.offen ? nf(a.offen.gewinn) + ' %' : '<span class="mut">–</span>'}</td>
+      <td>${a.anzahl}</td>
+      <td><b>${nf(a.avg)}</b> %</td>
+      <td>${nf(a.avg_th)} %</td>
+      <td>${nf(a.treffer, 0, false)} %</td>
+      <td>${a.avg_tage == null ? '–' : Math.round(a.avg_tage)}</td>
+      <td>${nf(a.avg_minus)} %</td>
+      <td>${nf(a.strat, 0)} %</td>
+      <td>${nf(a.halten, 0)} %</td></tr>`;
+  }).join('') || '<tr><td colspan="13" class="mut" style="text-align:center;padding:24px">Keine Aktie passt zu diesem Filter.</td></tr>';
+}
+
+function zeigeDetail(t, scroll = true) {
+  const a = A.find(x => x.t === t); if (!a) return;
+  if (!aktuell || aktuell.t !== t) selZ = null;
+  if (aktuell !== a) kf.hidden = true;
+  sel = t; aktuell = a;
+  document.querySelectorAll('#rows tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.t === t));
+  const d = document.getElementById('detail'); d.hidden = false;
+  document.getElementById('dTitel').textContent = `${a.n} (${a.t}) · ${a.g}`;
+  const f = [
+    ['Kurs am ' + dt(a.datum), n2(a.kurs)], ['RSI jetzt', n2(a.rsi, 1)],
+    ['Ø Kauf→Verkauf', nf(a.avg) + ' %'], ['Median', nf(a.median) + ' %'],
+    ['Ø Tief→Hoch', nf(a.avg_th) + ' %'], ['Trefferquote', nf(a.treffer, 0, false) + ' %'],
+    ['Ø Haltedauer', a.avg_tage == null ? '–' : Math.round(a.avg_tage) + ' Tage'],
+    ['Strategie / Halten', nf(a.strat, 0) + ' % / ' + nf(a.halten, 0) + ' %'],
+  ];
+  if (a.offen) f.unshift(['Offen seit ' + dt(a.offen.kauf_datum), nf(a.offen.gewinn) + ' %']);
+  document.getElementById('dFakten').innerHTML = f.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+  const AZ = [...a.zyklen, ...(a.offen ? [a.offen] : [])];
+  if (selZ != null && selZ >= AZ.length) selZ = null;
+  const Z = AZ.map((z, j) => ({...z, j})).reverse();
+  document.getElementById('dZyklen').innerHTML = Z.map(z => `<tr data-z="${z.j}" class="${z.j === selZ ? 'sel' : ''}"><td>${dt(z.kauf_datum)}</td><td>${n2(z.kauf_kurs)}</td>
+    <td>${z.offen ? '<span class="tag t-HALTEN">noch offen</span>' : dt(z.verkauf_datum)}</td><td>${n2(z.verkauf_kurs)}</td>
+    <td>${nf(z.gewinn)} %</td><td>${nf(z.tief_hoch)} %</td><td>${nf(z.max_minus)} %</td><td>${z.tage}</td></tr>`).join('')
+    || '<tr><td colspan="8" class="mut">Kein Zyklus im Zeitraum.</td></tr>';
+  zeichneDiagramme();
+  if (scroll) d.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+function zeichneDiagramme() {
+  const a = aktuell; if (!a) return;
+  const s0 = a.start, n = a.c.length - s0, C = a.c.slice(s0), R = a.r.slice(s0), T = a.tage.slice(s0), SM = a.sma ? a.sma.slice(s0) : null;
+  const AZ = [...a.zyklen, ...(a.offen ? [a.offen] : [])];
+  const hl = (x, H, pt, pb) => { if (selZ == null) return ''; const z = AZ[selZ];
+    const x1 = x(z.ki - s0), x2 = x(z.vi - s0), farbe = z.gewinn >= 0 ? '#3ccf7a' : '#ff5a4e';
+    return `<rect x="${x1}" y="${pt}" width="${Math.max(x2 - x1, 2)}" height="${H - pt - pb}" fill="${farbe}" opacity=".12"/>`; };
+  {
+    const s = document.querySelector('#fKurs svg'), W = s.clientWidth, H = s.clientHeight, pl = 8, pr = 62, pt = 10, pb = 22;
+    const werte = SM ? C.concat(SM.filter(v => v != null)) : C;
+    const lo = Math.min(...werte), hi = Math.max(...werte), sp = (hi - lo) || 1;
+    const x = i => pl + i / Math.max(n - 1, 1) * (W - pl - pr), y = v => pt + (hi - v) / sp * (H - pt - pb);
+    let g = hl(x, H, pt, pb);
+    for (let k = 0; k <= 4; k++) { const v = lo + sp * k / 4;
+      g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#26262b"/><text x="${W - pr + 6}" y="${y(v) + 4}" fill="#9a9aa3" font-size="11">${n2(v)}</text>`; }
+    const schritt = n > 600 ? 6 : n > 300 ? 3 : 1; let last = '';
+    T.forEach((t, i) => { const m = tagStr(t).slice(0, 7); if (m !== last) { last = m; if (+m.slice(5) % schritt === 1 && W > 520) g += `<text x="${x(i)}" y="${H - 6}" fill="#9a9aa3" font-size="11">${m.slice(5)}/${m.slice(2, 4)}</text>`; } });
+    if (SM) { let p = ''; SM.forEach((v, i) => { if (v != null) p += x(i).toFixed(1) + ',' + y(v).toFixed(1) + ' '; }); g += `<polyline fill="none" stroke="#ffb648" stroke-width="1.2" opacity=".8" points="${p}"/>`; }
+    g += `<polyline fill="none" stroke="#5b8cff" stroke-width="1.6" points="${C.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"/>`;
+    AZ.forEach((z, j) => {
+      const ki = z.ki - s0, vi = z.vi - s0, gr = j === selZ ? 1.5 : 1;
+      g += `<g class="mk" data-z="${j}"><circle cx="${x(ki)}" cy="${y(C[ki]) + 12}" r="13" fill="transparent"/><path d="M${x(ki)},${y(C[ki]) + 6} l${-6 * gr},${10 * gr} h${12 * gr} z" fill="#3ccf7a"/></g>`;
+      if (!z.offen) g += `<g class="mk" data-z="${j}"><circle cx="${x(vi)}" cy="${y(C[vi]) - 12}" r="13" fill="transparent"/><path d="M${x(vi)},${y(C[vi]) - 6} l${-6 * gr},${-10 * gr} h${12 * gr} z" fill="#ff5a4e"/></g>`;
+    });
+    s.innerHTML = g;
+    infoZeigen(x, y, C, s0, AZ, W);
+  }
+  {
+    const s = document.querySelector('#fRsi svg'), W = s.clientWidth, H = s.clientHeight, pl = 8, pr = 62, pt = 8, pb = 8;
+    const x = i => pl + i / Math.max(n - 1, 1) * (W - pl - pr), y = v => pt + (100 - v) / 100 * (H - pt - pb);
+    let g = hl(x, H, pt, pb) + `<rect x="${pl}" y="${y(E.verkauf)}" width="${W - pl - pr}" height="${y(E.kauf) - y(E.verkauf)}" fill="#9d7bff" opacity=".08"/>`;
+    [E.kauf, 50, E.verkauf].forEach(v => g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#3a3a44" stroke-dasharray="4 4"/><text x="${W - pr + 6}" y="${y(v) + 4}" fill="#9a9aa3" font-size="11">${v}</text>`);
+    let p = ''; R.forEach((v, i) => { if (v != null) p += x(i).toFixed(1) + ',' + y(v).toFixed(1) + ' '; });
+    g += `<polyline fill="none" stroke="#9d7bff" stroke-width="1.3" points="${p}"/>`;
+    AZ.forEach((z, j) => {
+      const ki = z.ki - s0, vi = z.vi - s0, r = j === selZ ? 6 : 4;
+      if (R[ki] != null) g += `<g class="mk" data-z="${j}"><circle cx="${x(ki)}" cy="${y(R[ki])}" r="12" fill="transparent"/><circle cx="${x(ki)}" cy="${y(R[ki])}" r="${r}" fill="#3ccf7a"/></g>`;
+      if (!z.offen && R[vi] != null) g += `<g class="mk" data-z="${j}"><circle cx="${x(vi)}" cy="${y(R[vi])}" r="12" fill="transparent"/><circle cx="${x(vi)}" cy="${y(R[vi])}" r="${r}" fill="#ff5a4e"/></g>`;
+    });
+    s.innerHTML = g;
+  }
+}
+
+function infoZeigen(x, y, C, s0, AZ, W) {
+  const box = document.getElementById('zInfo');
+  if (selZ == null) { box.hidden = true; return; }
+  const z = AZ[selZ], a = aktuell;
+  box.innerHTML = `<button type="button" aria-label="Schließen" data-zu>×</button>
+    <span class="mut">${z.offen ? 'Offene Position – bisher' : 'Gewinn Kauf → Verkauf'}</span>
+    <b class="gross">${nf(z.gewinn)} %</b>
+    <table>
+      <tr><td><span class="pos">▲</span> Kauf ${dt(z.kauf_datum)}</td><td>${n2(z.kauf_kurs)}</td></tr>
+      <tr><td><span class="neg">▼</span> ${z.offen ? 'Heute ' : 'Verkauf '}${dt(z.verkauf_datum)}</td><td>${n2(z.verkauf_kurs)}</td></tr>
+      <tr><td>RSI beim Kauf / ${z.offen ? 'heute' : 'Verkauf'}</td><td>${n2(a.r[z.ki], 1)} / ${n2(a.r[z.vi], 1)}</td></tr>
+      <tr><td>Haltedauer</td><td>${z.tage} Tage</td></tr>
+      <tr><td>Max. Rückgang nach Kauf</td><td>${nf(z.max_minus)} %</td></tr>
+      <tr><td>Tief → Hoch (perfektes Timing)</td><td>${nf(z.tief_hoch)} %</td></tr>
+      <tr><td>Gewinn bei 1.000 € Einsatz</td><td>${nf(z.gewinn * 10, 0)} €</td></tr>
+    </table>`;
+  box.hidden = false;
+  const mx = x(z.ki - s0), bw = box.offsetWidth;
+  let left = mx + 14; if (left + bw > W) left = Math.max(0, mx - bw - 14);
+  box.style.left = left + 'px'; box.style.top = '8px';
+}
+function zyklusWaehlen(e) {
+  if (e.target.closest('[data-zu]')) { selZ = null; zeigeDetail(aktuell.t, false); return; }
+  const m = e.target.closest('[data-z]');
+  if (!m) { if (selZ != null && !e.target.closest('#zInfo')) { selZ = null; zeigeDetail(aktuell.t, false); } return; }
+  const j = +m.dataset.z; selZ = selZ === j ? null : j; zeigeDetail(aktuell.t, false);
+}
+['fKurs', 'fRsi'].forEach(id => document.getElementById(id).addEventListener('click', zyklusWaehlen));
+document.getElementById('dZyklen').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-z]'); if (!tr) return;
+  selZ = +tr.dataset.z; zeigeDetail(aktuell.t, false);
+  document.getElementById('fKurs').scrollIntoView({behavior: 'smooth', block: 'center'});
+});
+
+// ---------- Meine Positionen (im Browser gespeichert) ----------
+let P = [];
+try { P = JSON.parse(localStorage.getItem('rsiPositionen') || '[]'); } catch (e) { P = []; }
+const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function posSpeichern() { try { localStorage.setItem('rsiPositionen', JSON.stringify(P)); } catch (e) {} zeichnePositionen(); }
+const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const isoDt = s => s ? s.split('-').reverse().join('.') : '–';
+
+function zeichnePositionen() {
+  const rows = P.map(p => {
+    const a = A.find(x => x.t === p.t), zu = !!p.vDatum;
+    const jetzt = zu ? p.vKurs : a?.kurs ?? null;
+    const g = jetzt != null ? (jetzt / p.kurs - 1) * 100 : null;
+    const ge = jetzt != null ? (jetzt - p.kurs) * p.stueck - (p.geb || 0) - (zu ? (p.vGeb || 0) : 0) : null;
+    const status = zu ? '<span class="tag" style="background:#2a2a2f;color:var(--dim)">Verkauft</span>'
+      : a && a.rsi >= E.verkauf ? '<span class="tag t-VERKAUFEN">Verkaufen</span>'
+      : '<span class="tag t-HALTEN">Halten</span>';
+    return `<tr data-id="${esc(p.id)}"><td><b>${esc(p.n)}</b> <span class="mut">${esc(p.t)}</span></td><td>${status}</td>
+      <td>${isoDt(p.datum)}</td><td>${n2(p.kurs)}</td><td>${n2(p.stueck, p.stueck % 1 ? 3 : 0)}</td>
+      <td>${zu ? isoDt(p.vDatum) + ' · ' : ''}${n2(jetzt)}</td><td>${nf(g)} %</td><td>${nf(ge, 2)} €</td>
+      <td>${a && !zu ? n2(a.rsi, 1) : '–'}</td>
+      <td>${zu ? '' : '<button class="btn zweit klein" data-akt="verkauf">Verkauft</button> '}<button class="btn zweit klein" data-akt="zeigen">Chart</button> <button class="btn zweit klein" data-akt="weg">Löschen</button></td></tr>`;
+  }).join('');
+  document.getElementById('posRows').innerHTML = rows || '<tr><td colspan="10" class="mut" style="text-align:center;padding:18px">Noch keine Position gespeichert. Öffne unten eine Aktie und klick auf „Ich habe diese Aktie gekauft“.</td></tr>';
+  const offen = P.filter(p => !p.vDatum).length;
+  document.getElementById('posInfo').textContent = P.length
+    ? `${offen} offen, ${P.length - offen} verkauft. „Verkaufen“ erscheint, sobald der RSI die Verkaufsgrenze von ${E.verkauf} erreicht. Gespeichert in diesem Browser – lege ab und zu eine Sicherung an.`
+    : '';
+}
+document.getElementById('posRows').addEventListener('click', e => {
+  const b = e.target.closest('[data-akt]'); if (!b) return;
+  const tr = b.closest('tr'), p = P.find(x => x.id === tr.dataset.id); if (!p) return;
+  if (b.dataset.akt === 'zeigen') { zeigeDetail(p.t); return; }
+  if (b.dataset.akt === 'weg') {
+    if (b.dataset.sicher) { P = P.filter(x => x !== p); posSpeichern(); }
+    else { b.dataset.sicher = '1'; b.textContent = 'Wirklich löschen?'; }
+    return;
+  }
+  if (b.dataset.akt === 'verkauf') {
+    const a = A.find(x => x.t === p.t), td = b.parentElement;
+    td.innerHTML = `<input type="date" value="${heute()}" aria-label="Verkaufsdatum" style="width:150px;display:inline-block"> <input type="number" step="0.01" value="${a ? a.kurs.toFixed(2) : ''}" aria-label="Verkaufskurs" style="width:110px;display:inline-block"> <button class="btn klein" data-akt="vok">OK</button>`;
+    td.querySelector('[data-akt=vok]').onclick = ev => {
+      ev.stopPropagation();
+      const [d, k] = td.querySelectorAll('input'); if (!d.value || !(+k.value > 0)) return;
+      Object.assign(p, {vDatum: d.value, vKurs: +k.value, vGeb: 1}); posSpeichern();
+    };
+  }
+});
+const kf = document.getElementById('kaufForm');
+document.getElementById('gekauft').addEventListener('click', () => {
+  if (!aktuell) return;
+  kf.hidden = false;
+  document.getElementById('kfDatum').value = heute();
+  document.getElementById('kfKurs').value = aktuell.kurs.toFixed(2);
+  document.getElementById('kfStueck').focus();
+});
+document.getElementById('kfAbbruch').addEventListener('click', () => kf.hidden = true);
+kf.addEventListener('submit', e => {
+  e.preventDefault();
+  const kurs = +document.getElementById('kfKurs').value, stueck = +document.getElementById('kfStueck').value;
+  if (!(kurs > 0) || !(stueck > 0) || !aktuell) return;
+  P.push({id: neueId(), t: aktuell.t, n: aktuell.n, datum: document.getElementById('kfDatum').value, kurs, stueck, geb: +document.getElementById('kfGeb').value || 0});
+  kf.hidden = true; posSpeichern();
+  document.getElementById('posBereich').scrollIntoView({behavior: 'smooth'});
+});
+function herunterladen(name, text) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+document.getElementById('sichern').addEventListener('click', () =>
+  herunterladen(`rsi-positionen-${heute()}.json`, JSON.stringify({app: 'rsi-scanner', positionen: P, einstellungen: E}, null, 1)));
+document.getElementById('laden').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text()), neu = Array.isArray(d.positionen) ? d.positionen : [];
+    const m = new Map(P.map(p => [p.id, p])); neu.forEach(p => p && p.id && m.set(p.id, p));
+    P = [...m.values()]; posSpeichern();
+    document.getElementById('posInfo').textContent = `${neu.length} Positionen aus der Sicherung geladen.`;
+  } catch (err) { document.getElementById('posInfo').textContent = 'Die Datei konnte nicht gelesen werden.'; }
+  e.target.value = '';
+});
+// Export im Format des Aktien-Journals (dort: Mehr → Daten importieren (JSON))
+document.getElementById('zumJournal').addEventListener('click', () => {
+  if (!P.length) { document.getElementById('posInfo').textContent = 'Es gibt noch keine Positionen zum Exportieren.'; return; }
+  const jetzt = Date.now();
+  const trades = P.map(p => {
+    const a = A.find(x => x.t === p.t);
+    return {id: 'rsi-' + p.id, name: p.n, isin: '', qty: p.stueck, inDate: p.datum, inPrice: p.kurs,
+      outDate: p.vDatum || '', outPrice: p.vDatum ? p.vKurs : '', cur: !p.vDatum && a ? +a.kurs.toFixed(2) : '',
+      fee: +((p.geb || 0) + (p.vDatum ? p.vGeb || 0 : 0)).toFixed(2), kest: 0, kist: 0, soli: 0, u: jetzt};
+  });
+  herunterladen(`journal-import-${heute()}.json`, JSON.stringify({app: 'aktien-journal', v: 2, trades, plans: [], belege: [], tx: []}, null, 1));
+  document.getElementById('posInfo').textContent = `${trades.length} Trades exportiert. Im Aktien-Journal unter „Mehr“ → „Daten importieren (JSON)“ die Datei auswählen. Erneutes Importieren aktualisiert die Einträge, statt sie doppelt anzulegen.`;
+});
+
+// ---------- Bedienung ----------
+function reglerSetzen() {
+  ids.forEach(k => document.getElementById(k).value = E[k]);
+  ['kauf', 'verkauf', 'periode'].forEach(k => document.getElementById(k + 'W').textContent = E[k]);
+}
+let warte = null;
+function reglerGeaendert() {
+  ids.forEach(k => { const v = document.getElementById(k).value; E[k] = typeof STD[k] === 'number' ? Math.max(0, +v || 0) : v; });
+  if (E.periode < 2) E.periode = 2; if (E.frisch < 1) E.frisch = 1;
+  ['kauf', 'verkauf', 'periode'].forEach(k => document.getElementById(k + 'W').textContent = E[k]);
+  try { localStorage.setItem('rsiScanner', JSON.stringify(E)); } catch (e) {}
+  clearTimeout(warte); warte = setTimeout(allesNeu, 120);
+}
+ids.forEach(k => document.getElementById(k).addEventListener('input', reglerGeaendert));
+document.querySelector('.presets').addEventListener('click', e => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  const [k, v, p] = b.dataset.p.split(',').map(Number);
+  Object.assign(E, {kauf: k, verkauf: v, periode: p}); reglerSetzen(); reglerGeaendert();
+});
+document.getElementById('filter').addEventListener('click', e => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  filt = b.dataset.f; document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); zeichneTabelle();
+});
+document.getElementById('gruppen').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]'); if (!b) return;
+  grp = b.dataset.g; document.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x === b)); zeichneTabelle();
+});
+document.getElementById('suche').addEventListener('input', e => { such = e.target.value.toLowerCase().trim(); zeichneTabelle(); });
+document.querySelector('#haupt thead').addEventListener('click', e => {
+  const th = e.target.closest('th[data-k]'); if (!th) return;
+  const k = th.dataset.k; sortAuf = sortK === k ? !sortAuf : (k === 'n' || k === 'rsi'); sortK = k; zeichneTabelle();
+});
+document.getElementById('rows').addEventListener('click', e => { const tr = e.target.closest('tr[data-t]'); if (tr) zeigeDetail(tr.dataset.t); });
+const ro = new ResizeObserver(() => zeichneDiagramme());
+ro.observe(document.getElementById('fKurs'));
+
+reglerSetzen();
+allesNeu();
+const erste = A.find(a => a.signal === 'KAUFEN') || A.find(a => a.t === 'ADS.DE') || A[0];
+if (erste) zeigeDetail(erste.t, false);
+}
+</script>
+</body>
+</html>
